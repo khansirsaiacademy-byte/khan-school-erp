@@ -1,0 +1,8 @@
+{
+  "name": "khan-sir-school-erp",
+  "version": "1.0.0",
+  "description": "Khan Sir's AI Academy — AI Powered School ERP (zero-dependency Node.js)",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" }
+}
