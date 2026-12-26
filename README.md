@@ -19,7 +19,7 @@ attendance show real numbers from day one.
 
 ## Demo Logins
 
-The login page also has one-click demo buttons (Admin / Teacher / Parent / Student).
+Login is email + password only — there is no one-click/demo bypass.
 
 | Role    | Email                     | Password     |
 |---------|---------------------------|--------------|

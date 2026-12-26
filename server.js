@@ -1011,12 +1011,8 @@ async function handleApi(req, res, url) {
   const method = req.method;
   if (parts[1] === 'login' && method === 'POST') {
     const body = await readBody(req);
-    let user = null;
-    if (body.demoRole) user = db.users.find(u => u.role === body.demoRole);
-    else {
-      user = db.users.find(u => u.email.toLowerCase() === String(body.email || '').toLowerCase());
-      if (user && !verifyPassword(body.password || '', user)) user = null;
-    }
+    let user = db.users.find(u => u.email.toLowerCase() === String(body.email || '').toLowerCase());
+    if (user && !verifyPassword(body.password || '', user)) user = null;
     if (!user) return sendJson(res, 401, { error: 'Incorrect email or password' });
     const token = crypto.randomBytes(24).toString('hex');
     sessions.set(token, { userId: user.id, exp: Date.now() + 7 * 86400000 });

@@ -77,19 +77,10 @@ function renderLogin() {
   document.title = "Khan Sir's AI Academy — School ERP";
   $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
     <img class="logo" src="/logo.jpg" alt="Khan Sir's AI Academy">
-    <h1>Khan Sir's AI Academy</h1><p class="sub">School ERP — AI Powered<br>Choose a role for demo login, or log in with your email</p>
-    <div class="demo-grid">
-      <button class="demo-btn" onclick="demoLogin('admin')">👑 Admin<small>Full control</small></button>
-      <button class="demo-btn" onclick="demoLogin('teacher')">👩‍🏫 Teacher<small>Class + attendance</small></button>
-      <button class="demo-btn" onclick="demoLogin('parent')">👨‍👩‍👧 Parent<small>Child's fees & report</small></button>
-      <button class="demo-btn" onclick="demoLogin('student')">🎓 Student<small>Homework + report card</small></button>
-      <button class="demo-btn" onclick="demoLogin('office')">🧾 Office / Accountant<small>Fees + students</small></button>
-      <button class="demo-btn" onclick="demoLogin('super')">🛡️ Super Admin<small>All schools</small></button>
-    </div>
+    <h1>Khan Sir's AI Academy</h1><p class="sub">School ERP — AI Powered<br>Log in with your email and password</p>
     <p style="text-align:center;color:var(--muted);font-size:12.5px;margin-bottom:14px">Parents: WhatsApp only — send <b>REGISTER &lt;student code&gt;</b> to the school number.</p>
-    <div class="divider">— or email + password —</div>
     <form id="login-form">
-      <div class="field"><label>Email</label><input id="li-email" type="email" placeholder="admin@khansirai.cloud" required></div>
+      <div class="field"><label>Email</label><input id="li-email" type="email" placeholder="your@email.com" required></div>
       <div class="field"><label>Password</label><input id="li-pass" type="password" required></div>
       <button class="btn gold" style="width:100%;padding:12px" type="submit">Log In</button>
     </form></div></div>`;
@@ -97,11 +88,6 @@ function renderLogin() {
     try { const d = await api('/api/login', { method: 'POST', body: { email: $('#li-email').value, password: $('#li-pass').value } });
       ME = d.user; SETTINGS = d.settings; renderShell(); }
     catch (err) { toast(err.message); } };
-}
-async function demoLogin(role) {
-  try { const d = await api('/api/login', { method: 'POST', body: { demoRole: role } });
-    ME = d.user; SETTINGS = d.settings; renderShell(); }
-  catch (e) { toast(e.message); }
 }
 async function logout() { await api('/api/logout', { method: 'POST' }); ME = null; renderLogin(); }
 
