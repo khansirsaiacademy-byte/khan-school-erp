@@ -1160,9 +1160,10 @@ setInterval(() => { runJobs(); processQueue().catch(() => {}); }, 6 * 3600000).u
 const TEACHER_WRITE = ['attendance','homework','exams','marks','timetable','onlineClasses','notices','remarks'];
 const OFFICE_WRITE = ['students','feeHeads','feeDues','payments','expenses','enquiries','guardians'];
 const RESOURCES = ['students','staff','enquiries','feeHeads','feeDues','payments','expenses','attendance','timetable','exams','marks','homework','onlineClasses','routes','books','issues','notices','messages','payroll','users','guardians','remarks','notifications','auditLog','schools'];
+const isAdminRole = (user) => !!user && ['admin','super'].includes(user.role);
 function canWrite(user, resource) {
+  if (user.role === 'super') return !['notifications','auditLog'].includes(resource);
   if (user.role === 'admin') return !['notifications','auditLog','schools'].includes(resource);
-  if (user.role === 'super') return resource === 'schools';
   if (user.role === 'teacher') return TEACHER_WRITE.includes(resource);
   if (user.role === 'office') return OFFICE_WRITE.includes(resource);
   return false;
@@ -1171,8 +1172,7 @@ function teacherClassOk(user, className) {
   return user.role !== 'teacher' || !user.className || !className || String(className) === String(user.className);
 }
 function visibleList(user, resource, list) {
-  if (user.role === 'admin') return list;
-  if (user.role === 'super') return ['schools','auditLog','notifications'].includes(resource) ? list : [];
+  if (isAdminRole(user)) return list;
   if (user.role === 'office') {
     return ['students','feeHeads','feeDues','payments','expenses','enquiries','guardians','notices','routes','notifications']
       .includes(resource) ? list : [];
@@ -1547,7 +1547,7 @@ async function handleApi(req, res, url) {
       serverTime: nowIso() });
   }
   if (parts[1] === 'drivers') {
-    const canManage = ['admin','office'].includes(user.role);
+    const canManage = ['admin','office','super'].includes(user.role);
     const includePhone = ['admin','office','super'].includes(user.role);
     if (method === 'GET' && !parts[2]) {
       if (!['admin','office','teacher','super'].includes(user.role))
@@ -1622,7 +1622,7 @@ async function handleApi(req, res, url) {
   if (parts[1] === 'settings') {
     if (method === 'GET') return sendJson(res, 200, db.settings);
     if (method === 'PUT') {
-      if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only the admin can change settings' });
+      if (!isAdminRole(user)) return sendJson(res, 403, { error: 'Only Admin / Super Admin can change settings' });
       const body = await readBody(req);
       if (body.schoolName !== undefined && !String(body.schoolName).trim())
         return sendJson(res, 400, { error: 'School name cannot be empty' });
@@ -1874,7 +1874,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, issue);
   }
   if (parts[1] === 'messages' && parts[2] === 'send' && method === 'POST') {
-    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only the admin can send messages' });
+    if (!isAdminRole(user)) return sendJson(res, 403, { error: 'Only Admin / Super Admin can send messages' });
     const body = await readBody(req);
     const msg = { id: uid('msg'), channel: body.channel || 'WhatsApp', template: body.template || 'General',
       recipientGroup: body.recipientGroup || 'All Parents', body: body.body || '', date: todayStr(0),
@@ -1911,7 +1911,7 @@ async function handleApi(req, res, url) {
   }
   // ----- guardians -----
   if (parts[1] === 'guardians' && method === 'POST' && !parts[2]) {
-    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can add guardians' });
+    if (!['admin','office','super'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can add guardians' });
     const body = await readBody(req);
     const phone = normalizePhone(body.phone);
     if (!validPhone(phone)) return sendJson(res, 400, { error: 'Invalid guardian phone number' });
@@ -1934,7 +1934,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 201, { guardian, note: guardian.status === 'verified' ? 'Already verified' : 'OTP queued on WhatsApp (office-added: auto-approved after OTP)' });
   }
   if (parts[1] === 'guardians' && parts[2] && parts[3] && method === 'POST') {
-    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can manage guardians' });
+    if (!['admin','office','super'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can manage guardians' });
     const guardian = db.guardians.find(g => g.id === parts[2]);
     if (!guardian) return sendJson(res, 404, { error: 'Guardian not found' });
     const body = await readBody(req);
@@ -1957,7 +1957,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { guardian });
   }
   if (parts[1] === 'approvals' && method === 'GET') {
-    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can view approvals' });
+    if (!['admin','office','super'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can view approvals' });
     return sendJson(res, 200, db.guardians.filter(g => g.status === 'pending-approval')
       .map(g => ({ ...g, students: g.studentIds.map(id => db.students.find(s => s.id === id)).filter(Boolean)
         .map(s => ({ id:s.id, name:s.name, className:s.className, section:s.section, studentCode:s.studentCode })) })));
@@ -1973,7 +1973,7 @@ async function handleApi(req, res, url) {
       list: db.notifications.slice(0, 200).map(publicNotification) });
   }
   if (parts[1] === 'notifications' && parts[2] === 'retry' && method === 'POST') {
-    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    if (!['admin','office','super'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
     const body = await readBody(req);
     const targets = body.id ? db.notifications.filter(n => n.id === body.id)
       : db.notifications.filter(n => n.status === 'failed');
@@ -1985,14 +1985,14 @@ async function handleApi(req, res, url) {
   }
   if (parts[1] === 'templates' && method === 'GET') return sendJson(res, 200, TEMPLATES);
   if (parts[1] === 'jobs' && parts[2] === 'run' && method === 'POST') {
-    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only admin can run jobs' });
+    if (!isAdminRole(user)) return sendJson(res, 403, { error: 'Only Admin / Super Admin can run jobs' });
     const result = runJobs();
     await processQueue();
     return sendJson(res, 200, result);
   }
   // ----- broadcast -----
   if (parts[1] === 'broadcast' && method === 'POST') {
-    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only admin can broadcast' });
+    if (!isAdminRole(user)) return sendJson(res, 403, { error: 'Only Admin / Super Admin can broadcast' });
     if (!featureFlag('broadcast')) return sendJson(res, 403, { error: 'Broadcast feature is OFF for this school (Super Admin feature flag)' });
     const body = await readBody(req);
     if (!body.title || !body.body) return sendJson(res, 400, { error: 'Title and message are required' });
@@ -2015,7 +2015,7 @@ async function handleApi(req, res, url) {
   }
   // ----- risk / usage / audit -----
   if (parts[1] === 'risk' && method === 'GET') {
-    if (!['admin','teacher'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    if (!['admin','teacher','super'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
     return sendJson(res, 200, riskRadar());
   }
   if (parts[1] === 'usage' && method === 'GET') {
@@ -2028,7 +2028,7 @@ async function handleApi(req, res, url) {
   }
   // ----- marks analysis -----
   if (parts[1] === 'marks' && parts[2] === 'analysis' && method === 'GET') {
-    if (!['admin','teacher'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    if (!['admin','teacher','super'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
     const examId = url.searchParams.get('examId');
     const rows = examId ? db.marks.filter(m => m.examId === examId) : db.marks;
     if (!rows.length) return sendJson(res, 200, { count:0, classAverage:null, topper:null, weakChapters:[] });
@@ -2054,7 +2054,7 @@ async function handleApi(req, res, url) {
   }
   // ----- report card send -----
   if (parts[1] === 'reportcard' && parts[2] && parts[3] === 'send' && method === 'POST') {
-    if (!['admin','teacher','office'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    if (!['admin','teacher','office','super'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
     const student = db.students.find(s => s.id === parts[2]);
     if (!student) return sendJson(res, 404, { error: 'Student not found' });
     const body = await readBody(req);
@@ -2068,12 +2068,12 @@ async function handleApi(req, res, url) {
   }
   // ----- import / export -----
   if (parts[1] === 'import' && parts[2] === 'preview' && method === 'POST') {
-    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can import' });
+    if (!['admin','office','super'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can import' });
     const body = await readBody(req);
     return sendJson(res, 200, importPreview(body.csv || ''));
   }
   if (parts[1] === 'import' && parts[2] === 'confirm' && method === 'POST') {
-    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can import' });
+    if (!['admin','office','super'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can import' });
     const body = await readBody(req);
     const preview = importPreview(body.csv || '');
     let created = 0, merged = 0, guardiansCreated = 0, skipped = 0;
@@ -2210,7 +2210,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, addonsPayload(user));
   }
   if (parts[1] === 'razorpay' && parts[2] === 'payment-link' && method === 'POST') {
-    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    if (!['admin','office','super'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
     const body = await readBody(req);
     const student = db.students.find(s => s.id === body.studentId);
     if (!student) return sendJson(res, 404, { error: 'Student not found' });
@@ -2338,6 +2338,8 @@ async function handleApi(req, res, url) {
       }
       const item = { ...body, id: uid(resource.slice(0, 3)) };
       if (resource === 'users') {
+        if (body.role === 'super' && user.role !== 'super')
+          return sendJson(res, 403, { error: 'Only Super Admin can create a Super Admin user' });
         if (!body.email || !body.password) return sendJson(res, 400, { error: 'Email and password are required' });
         const { salt, hash } = hashPassword(body.password);
         delete item.password; item.salt = salt; item.passwordHash = hash;
@@ -2378,6 +2380,17 @@ async function handleApi(req, res, url) {
     }
     const idx = db[resource].findIndex(x => x.id === parts[2]);
     if (idx < 0) return sendJson(res, 404, { error: 'Not found' });
+    if (resource === 'users') {
+      const target = db.users[idx];
+      if (target.role === 'super' && user.role !== 'super')
+        return sendJson(res, 403, { error: 'Only Super Admin can edit or delete a Super Admin user' });
+      if (method === 'DELETE' && target.id === user.id)
+        return sendJson(res, 403, { error: 'You cannot delete your own account' });
+      if (method === 'PUT' && body.role === 'super' && user.role !== 'super')
+        return sendJson(res, 403, { error: 'Only Super Admin can make a user Super Admin' });
+      if (method === 'PUT' && target.id === user.id && body.role && body.role !== user.role)
+        return sendJson(res, 403, { error: 'You cannot change your own role' });
+    }
     if (method === 'PUT') {
       const { id, password, ...rest } = body;
       Object.assign(db[resource][idx], rest);

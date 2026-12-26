@@ -15,9 +15,9 @@ function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.displa
   clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3200); }
 const TEACHER_WRITE = ['attendance','homework','exams','marks','timetable','onlineClasses','notices','remarks'];
 const OFFICE_WRITE = ['students','feeHeads','feeDues','payments','expenses','enquiries','guardians'];
-const canWrite = (res) => ME && (ME.role === 'admin' || (ME.role === 'teacher' && TEACHER_WRITE.includes(res)) ||
+const canWrite = (res) => ME && (['admin','super'].includes(ME.role) || (ME.role === 'teacher' && TEACHER_WRITE.includes(res)) ||
   (ME.role === 'office' && OFFICE_WRITE.includes(res)));
-const isAdmin = () => ME && ME.role === 'admin';
+const isAdmin = () => ME && ['admin','super'].includes(ME.role); // Super Admin = full Admin + super-only
 let BRANDING = null;
 function branding() {
   const b = (SETTINGS && SETTINGS.branding) || BRANDING || {};
@@ -134,30 +134,30 @@ async function logout() { await api('/api/logout', { method: 'POST' }); ME = nul
 // ---------- shell ----------
 const NAV = [
   ['dashboard','🏠','Dashboard',['admin','teacher','parent','student','office','super']],
-  ['genie','✨','AI Genie',['admin','teacher']],
-  ['teacherQuick','⚡','Teacher Quick',['teacher','admin']],
-  ['admissions','📝','Admissions & Enquiry',['admin','office']],
-  ['students','🎓','Students',['admin','teacher','parent','student','office']],
-  ['guardians','👨‍👩‍👧','Guardians (WhatsApp)',['admin','office']],
-  ['approvals','✅','Guardian Approvals',['admin','office']],
-  ['attendance','✅','Attendance',['admin','teacher','parent','student']],
-  ['fees','💰','Fees & Finance',['admin','parent','student','office']],
-  ['risk','🚨','Risk Radar',['admin','teacher']],
-  ['timetable','🕐','Timetable',['admin','teacher','parent','student']],
-  ['exams','🏆','Exams & Report Card',['admin','teacher','parent','student']],
-  ['homework','📚','Homework & Online Classes',['admin','teacher','parent','student']],
-  ['aiCoach','🧠','AI Coach & Doubts',['admin','teacher','student']],
+  ['genie','✨','AI Genie',['admin','super','teacher']],
+  ['teacherQuick','⚡','Teacher Quick',['teacher','admin','super']],
+  ['admissions','📝','Admissions & Enquiry',['admin','super','office']],
+  ['students','🎓','Students',['admin','super','teacher','parent','student','office']],
+  ['guardians','👨‍👩‍👧','Guardians (WhatsApp)',['admin','super','office']],
+  ['approvals','✅','Guardian Approvals',['admin','super','office']],
+  ['attendance','✅','Attendance',['admin','super','teacher','parent','student']],
+  ['fees','💰','Fees & Finance',['admin','super','parent','student','office']],
+  ['risk','🚨','Risk Radar',['admin','super','teacher']],
+  ['timetable','🕐','Timetable',['admin','super','teacher','parent','student']],
+  ['exams','🏆','Exams & Report Card',['admin','super','teacher','parent','student']],
+  ['homework','📚','Homework & Online Classes',['admin','super','teacher','parent','student']],
+  ['aiCoach','🧠','AI Coach & Doubts',['admin','super','teacher','student']],
   ['transport','🚌','Transport & Live Bus',['admin','teacher','parent','student','office','super']],
-  ['library','📖','Library',['admin','teacher','parent','student']],
-  ['communication','📢','Communication',['admin','teacher','parent','student','office']],
+  ['library','📖','Library',['admin','super','teacher','parent','student']],
+  ['communication','📢','Communication',['admin','super','teacher','parent','student','office']],
   ['notifications','📨','Notifications / Delivery',['admin','office','super']],
-  ['import','📥','Import / Export',['admin','office']],
-  ['hr','👥','HR & Staff',['admin']],
+  ['import','📥','Import / Export',['admin','super','office']],
+  ['hr','👥','HR & Staff',['admin','super']],
   ['usage','📊','Usage Meter',['admin','super']],
   ['audit','🧾','Audit Log',['admin','super']],
   ['superAdmin','🛡️','Super Admin — Schools',['super']],
   ['addons','🔌','Add-ons / Integrations',['admin','super']],
-  ['settings','⚙️','Settings & Users',['admin']],
+  ['settings','⚙️','Settings & Users',['admin','super']],
 ];
 function applyTheme() { applyBranding(); }
 function renderShell() {
@@ -393,7 +393,7 @@ async function studentProfile(id) {
   const pct = myAtt.length ? Math.round(myAtt.filter(a => a.status !== 'Absent').length / myAtt.length * 100) : 0;
   const route = routeCache.find(r => r.id === s.transportRouteId);
   let guardianHtml = '';
-  if (['admin','office','teacher'].includes(ME.role)) {
+  if (['admin','office','teacher','super'].includes(ME.role)) {
     try {
       const gs = (await api('/api/guardians')).filter(g => g.studentIds.includes(id));
       guardianHtml = '<br><b>Guardians (WhatsApp):</b> ' + (gs.length
@@ -646,7 +646,7 @@ async function viewExams() {
           `<option value="${s.id}">${esc(s.name)} — Class ${esc(s.className)}-${esc(s.section)}</option>`).join('')}</select>
         <select id="rc-exam">${(examNames.length ? examNames : ['Unit Test 1']).map(n => `<option>${esc(n)}</option>`).join('')}</select>
         <button class="btn gold" onclick="showReportCard(document.getElementById('rc-student').value, document.getElementById('rc-exam').value)">Report Card</button>
-        ${['admin','teacher','office'].includes(ME.role) ? '<button class="btn ghost" onclick="sendReportCardUi()">📨 Send to Guardian (WhatsApp)</button>' : ''}
+        ${['admin','teacher','office','super'].includes(ME.role) ? '<button class="btn ghost" onclick="sendReportCardUi()">📨 Send to Guardian (WhatsApp)</button>' : ''}
       </div><div id="rc-area"></div></div>`;
 }
 function examForm(id) {
@@ -751,7 +751,7 @@ function onlineClassForm(id) {
 let driverCache = [], liveCache = { drivers: [], routes: [], school: {} };
 let liveMap = null, liveMarkers = {}, liveTrail = null, selectedDriverId = '';
 const driverLinks = {}; // token links shown once; kept only in this browser session
-const canManageDrivers = () => ME && ['admin','office'].includes(ME.role);
+const canManageDrivers = () => ME && ['admin','office','super'].includes(ME.role);
 function agoText(iso) {
   if (!iso) return 'never';
   const sec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
@@ -1423,7 +1423,7 @@ async function viewNotifications() {
       <div class="stat"><div class="n">${c['opted-out'] || 0}</div><div class="l">Opted Out (STOP)</div></div>
     </div>
     <div class="panel"><div class="toolbar"><h3 style="margin:0">📨 Delivery Report</h3><div class="spacer"></div>
-      ${ME.role === 'admin' ? '<button class="btn ghost" onclick="runJobsUi()">Run Reminders Job</button>' : ''}
+      ${isAdmin() ? '<button class="btn ghost" onclick="runJobsUi()">Run Reminders Job</button>' : ''}
       <button class="btn gold" onclick="retryFailed()">Retry Failed</button></div>
       <p style="color:var(--muted);font-size:13px;margin-bottom:12px">WhatsApp API: <b>${d.whatsappConnected ? 'Connected' : 'Not connected — messages stay honestly queued'}</b> •
       SMS: <b>${d.smsConnected ? 'Connected' : 'Not connected'}</b> • Quiet hours ${SETTINGS.quietStart}:00–${SETTINGS.quietEnd}:00 for non-critical •
