@@ -13,8 +13,10 @@ async function api(path, opts = {}) {
 }
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block';
   clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 3200); }
-const TEACHER_WRITE = ['attendance','homework','exams','marks','timetable','onlineClasses','notices'];
-const canWrite = (res) => ME && (ME.role === 'admin' || (ME.role === 'teacher' && TEACHER_WRITE.includes(res)));
+const TEACHER_WRITE = ['attendance','homework','exams','marks','timetable','onlineClasses','notices','remarks'];
+const OFFICE_WRITE = ['students','feeHeads','feeDues','payments','expenses','enquiries','guardians'];
+const canWrite = (res) => ME && (ME.role === 'admin' || (ME.role === 'teacher' && TEACHER_WRITE.includes(res)) ||
+  (ME.role === 'office' && OFFICE_WRITE.includes(res)));
 const isAdmin = () => ME && ME.role === 'admin';
 function badge(status) {
   const s = String(status || '');
@@ -81,7 +83,10 @@ function renderLogin() {
       <button class="demo-btn" onclick="demoLogin('teacher')">👩‍🏫 Teacher<small>Class + attendance</small></button>
       <button class="demo-btn" onclick="demoLogin('parent')">👨‍👩‍👧 Parent<small>Child's fees & report</small></button>
       <button class="demo-btn" onclick="demoLogin('student')">🎓 Student<small>Homework + report card</small></button>
+      <button class="demo-btn" onclick="demoLogin('office')">🧾 Office / Accountant<small>Fees + students</small></button>
+      <button class="demo-btn" onclick="demoLogin('super')">🛡️ Super Admin<small>All schools</small></button>
     </div>
+    <p style="text-align:center;color:var(--muted);font-size:12.5px;margin-bottom:14px">Parents: WhatsApp only — send <b>REGISTER &lt;student code&gt;</b> to the school number.</p>
     <div class="divider">— or email + password —</div>
     <form id="login-form">
       <div class="field"><label>Email</label><input id="li-email" type="email" placeholder="admin@khansirai.cloud" required></div>
@@ -102,19 +107,30 @@ async function logout() { await api('/api/logout', { method: 'POST' }); ME = nul
 
 // ---------- shell ----------
 const NAV = [
-  ['dashboard','🏠','Dashboard',['admin','teacher','parent','student']],
+  ['dashboard','🏠','Dashboard',['admin','teacher','parent','student','office','super']],
   ['genie','✨','AI Genie',['admin','teacher']],
-  ['admissions','📝','Admissions & Enquiry',['admin']],
-  ['students','🎓','Students',['admin','teacher','parent','student']],
+  ['teacherQuick','⚡','Teacher Quick',['teacher','admin']],
+  ['admissions','📝','Admissions & Enquiry',['admin','office']],
+  ['students','🎓','Students',['admin','teacher','parent','student','office']],
+  ['guardians','👨‍👩‍👧','Guardians (WhatsApp)',['admin','office']],
+  ['approvals','✅','Guardian Approvals',['admin','office']],
   ['attendance','✅','Attendance',['admin','teacher','parent','student']],
-  ['fees','💰','Fees & Finance',['admin','parent','student']],
+  ['fees','💰','Fees & Finance',['admin','parent','student','office']],
+  ['risk','🚨','Risk Radar',['admin','teacher']],
   ['timetable','🕐','Timetable',['admin','teacher','parent','student']],
   ['exams','🏆','Exams & Report Card',['admin','teacher','parent','student']],
   ['homework','📚','Homework & Online Classes',['admin','teacher','parent','student']],
+  ['aiCoach','🧠','AI Coach & Doubts',['admin','teacher','student']],
   ['transport','🚌','Transport',['admin','parent','student']],
   ['library','📖','Library',['admin','teacher','parent','student']],
-  ['communication','📢','Communication',['admin','teacher','parent','student']],
+  ['communication','📢','Communication',['admin','teacher','parent','student','office']],
+  ['notifications','📨','Notifications / Delivery',['admin','office','super']],
+  ['import','📥','Import / Export',['admin','office']],
   ['hr','👥','HR & Staff',['admin']],
+  ['usage','📊','Usage Meter',['admin','super']],
+  ['audit','🧾','Audit Log',['admin','super']],
+  ['superAdmin','🛡️','Super Admin — Schools',['super']],
+  ['addons','🔌','Add-ons / Integrations',['admin','super']],
   ['settings','⚙️','Settings & Users',['admin']],
 ];
 function applyTheme() {
@@ -200,6 +216,10 @@ async function viewDashboard() {
       <div class="stat"><div class="n">${money(d.todayCollection.total)}</div><div class="l">💰 Today's Collection (${d.todayCollection.count} payments)</div></div>
       <div class="stat"><div class="n">${money(d.pendingFees.amount)}</div><div class="l">⏳ Pending Fees (${d.pendingFees.count} students)</div></div>
       <div class="stat"><div class="n">${d.enquiriesNew}</div><div class="l">📝 New Enquiries</div></div>
+      <div class="stat"><div class="n">${d.attendancePct ?? '-'}%</div><div class="l">📈 Attendance Today (Absent ${d.absentCount ?? '-'})</div></div>
+      <div class="stat"><div class="n">${d.parentsInformedToday ?? 0}</div><div class="l">📨 Parents Informed Today</div></div>
+      <div class="stat"><div class="n">${d.riskCounts ? d.riskCounts.Red : '-'}</div><div class="l">🔴 Red-Zone Risk Students</div></div>
+      <div class="stat"><div class="n">${d.pendingApprovals ?? 0}</div><div class="l">✅ Pending Guardian Approvals</div></div>
     </div>
     <div class="genie-box"><h3>✨ AI Genie — ask in plain language</h3>
       <p style="opacity:.85;font-size:13.5px">No need to open reports — just type your question.</p>
@@ -327,7 +347,7 @@ function filterStudents() {
   const list = stuCache.filter(s => (!c || s.className === c) && s.name.toLowerCase().includes(q));
   $('#stu-count').textContent = list.length + ' students';
   $('#stu-table').innerHTML = table(['Student','Admission No','Class','Roll','Parent','Phone','Status','Action'],
-    list.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.admissionNo)}</td><td>${esc(s.className)}-${esc(s.section)}</td>
+    list.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.admissionNo)}<br><small>${esc(s.studentCode || '')}</small></td><td>${esc(s.className)}-${esc(s.section)}</td>
       <td>${esc(s.roll)}</td><td>${esc(s.parentName)}</td><td>${esc(s.parentPhone)}</td><td>${badge(s.status)}</td>
       <td><button class="btn small ghost" onclick="studentProfile('${s.id}')">Profile</button>
       ${isAdmin() ? actionBtns('students', s.id, 'studentForm', 'viewStudents') : ''}</td></tr>`));
@@ -343,15 +363,24 @@ async function studentProfile(id) {
   const myAtt = att.filter(a => a.personId === id);
   const pct = myAtt.length ? Math.round(myAtt.filter(a => a.status !== 'Absent').length / myAtt.length * 100) : 0;
   const route = routeCache.find(r => r.id === s.transportRouteId);
+  let guardianHtml = '';
+  if (['admin','office','teacher'].includes(ME.role)) {
+    try {
+      const gs = (await api('/api/guardians')).filter(g => g.studentIds.includes(id));
+      guardianHtml = '<br><b>Guardians (WhatsApp):</b> ' + (gs.length
+        ? gs.map(g => esc(g.name) + ' ' + esc(g.phone) + ' [' + esc(g.status) + ']').join('; ')
+        : 'none linked — add from Guardians page');
+    } catch {}
+  }
   openModal('🎓 ' + s.name, `
     <div style="line-height:1.9;font-size:14.5px">
-      <b>Admission No:</b> ${esc(s.admissionNo)} &nbsp; <b>Class:</b> ${esc(s.className)}-${esc(s.section)} &nbsp; <b>Roll:</b> ${esc(s.roll)}<br>
+      <b>Admission No:</b> ${esc(s.admissionNo)} &nbsp; <b>Student Code:</b> ${esc(s.studentCode || '-')} &nbsp; <b>Class:</b> ${esc(s.className)}-${esc(s.section)} &nbsp; <b>Roll:</b> ${esc(s.roll)}<br>
       <b>Parent:</b> ${esc(s.parentName)} (${esc(s.parentPhone)})<br>
       <b>UDISE:</b> ${esc(s.udise || '-')} &nbsp; <b>DOB:</b> ${esc(s.dob || '-')}<br>
       <b>Transport:</b> ${route ? esc(route.name) + ' • ' + esc(route.busNo) : 'Not assigned'}<br>
       <b>Fees:</b> ${due ? badge(due.status) + ' Balance ' + money(due.amount + (due.penalty || 0) - (due.paidAmount || 0)) : '-'}<br>
       <b>Attendance:</b> ${pct}% (${myAtt.length} days recorded)<br>
-      <b>Address:</b> ${esc(s.address || '-')}
+      <b>Address:</b> ${esc(s.address || '-')}${guardianHtml}
     </div>
     <div class="modal-actions">
       <button class="btn ghost" onclick="printIdCard('${s.id}')">🪪 Print Smart ID Card</button>
@@ -447,7 +476,7 @@ async function viewFees() {
       <div class="stat"><div class="n">${money(summary.pendingAmount)}</div><div class="l">⏳ Pending (${summary.pendingCount} students)</div></div>
       <div class="stat"><div class="n">${money(summary.totalDue)}</div><div class="l">🧾 Total Demand</div></div>
     </div>
-    ${isAdmin() ? '<div class="toolbar"><button class="btn gold" onclick="collectForm()">💰 Collect Fees</button></div>' : ''}
+    ${(isAdmin() || ME.role === 'office') ? '<div class="toolbar"><button class="btn gold" onclick="collectForm()">💰 Collect Fees</button>' + (SETTINGS.upiId ? '<span style="color:var(--muted)">UPI ID: <b>' + esc(SETTINGS.upiId) + '</b> (pay links go in fee WhatsApp messages)</span>' : '<span style="color:var(--muted)">Set UPI ID in Settings for pay links</span>') + '</div>' : ''}
     <div class="panel"><h3>⏳ Pending Fees / Defaulters</h3>
       ${table(['Student','Class','Balance','Due Date','Parent Phone'],
         summary.defaulters.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.className)}-${esc(d.section)}</td>
@@ -469,7 +498,7 @@ async function viewFees() {
           <td>${esc(p.mode)}</td><td>${esc(p.date)}</td>
           <td><button class="btn small ghost" onclick="printReceipt('${p.id}')">Print Receipt</button></td></tr>`))}
     </div>
-    ${isAdmin() ? `<div class="grid2">
+    ${(isAdmin() || ME.role === 'office') ? `<div class="grid2">
       <div class="panel"><div class="toolbar"><h3 style="margin:0">Fee Structure / Heads</h3><div class="spacer"></div>
         <button class="btn small gold" onclick="feeHeadForm()">+ Head</button></div>
         ${table(['Head','Amount','Frequency',''], heads.map(h => `<tr><td>${esc(h.name)}</td><td>${money(h.amount)}</td>
@@ -588,6 +617,7 @@ async function viewExams() {
           `<option value="${s.id}">${esc(s.name)} — Class ${esc(s.className)}-${esc(s.section)}</option>`).join('')}</select>
         <select id="rc-exam">${(examNames.length ? examNames : ['Unit Test 1']).map(n => `<option>${esc(n)}</option>`).join('')}</select>
         <button class="btn gold" onclick="showReportCard(document.getElementById('rc-student').value, document.getElementById('rc-exam').value)">Report Card</button>
+        ${['admin','teacher','office'].includes(ME.role) ? '<button class="btn ghost" onclick="sendReportCardUi()">📨 Send to Guardian (WhatsApp)</button>' : ''}
       </div><div id="rc-area"></div></div>`;
 }
 function examForm(id) {
@@ -798,7 +828,15 @@ async function viewCommunication() {
           ${canWrite('notices') ? actionBtns('notices', n.id, 'noticeForm', 'viewCommunication') : ''}
         </div>`).join('') || '<p>No notices yet.</p>'}
     </div>
-    ${isAdmin() ? `<div class="panel"><h3>💬 Send WhatsApp / SMS Message</h3>
+    ${isAdmin() ? `<div class="panel"><h3>📣 Broadcast to Guardians (WhatsApp)</h3>
+      <form id="broadcast-form"><div class="form-grid">
+        <div><label>Title</label><input id="b-title" required placeholder="e.g. Holiday Tomorrow"></div>
+        <div><label>Class (blank = whole school)</label><select id="b-class"><option value="">Whole School</option>
+          ${['5','6','7','8','9','10'].map(c => `<option value="${c}">Class ${c}</option>`).join('')}</select></div>
+        <div class="full"><label>Message</label><textarea id="b-body" rows="3" required></textarea></div>
+      </div><div class="modal-actions"><button class="btn gold" type="submit">Broadcast (queue to verified guardians)</button></div></form>
+    </div>
+    <div class="panel"><h3>💬 Send WhatsApp / SMS Message</h3>
       <p style="color:var(--muted);font-size:13px;margin-bottom:13px">If the WhatsApp API is not connected, the message will be logged with
       <b>"Queued (API not connected)"</b> status — we never falsely claim delivery.
       To connect the API, set WHATSAPP_API_URL + WHATSAPP_API_KEY env variables on the server.</p>
@@ -818,6 +856,12 @@ async function viewCommunication() {
         msgCache.map(m => `<tr><td>${esc(m.date)}</td><td>${esc(m.channel)}</td><td>${esc(m.template)}</td>
           <td>${esc(m.recipientGroup)}</td><td>${esc(m.body)}</td><td>${badge(m.status)}</td></tr>`))}
     </div>` : ''}`;
+  const bform = $('#broadcast-form');
+  if (bform) bform.onsubmit = async (e) => { e.preventDefault();
+    try { const d = await api('/api/broadcast', { method:'POST', body:{
+      title: $('#b-title').value, body: $('#b-body').value, className: $('#b-class').value } });
+      toast('Broadcast queued to ' + d.queued + ' guardians'); viewCommunication(); }
+    catch (err) { toast(err.message); } };
   const form = $('#msg-form');
   if (form) form.onsubmit = async (e) => { e.preventDefault();
     const d = await api('/api/messages/send', { method: 'POST', body: {
@@ -903,6 +947,21 @@ async function viewSettings() {
         <div><label>Theme Colour</label><input id="s-theme" type="color" value="${esc(SETTINGS.theme)}" style="height:42px;padding:3px"></div>
         <div><label>Academic Year</label><input id="s-year" value="${esc(SETTINGS.academicYear)}"></div>
         <div><label>Logo Initials</label><input id="s-logo" value="${esc(SETTINGS.logoText)}"></div>
+        <div><label>UPI ID (fee pay links)</label><input id="s-upi" value="${esc(SETTINGS.upiId || '')}" placeholder="school@upi"></div>
+        <div><label>Custom Domain</label><input id="s-domain" value="${esc(SETTINGS.customDomain || '')}"></div>
+        <div><label>Razorpay Key ID (secret via env)</label><input id="s-razorpay" value="${esc(SETTINGS.razorpayKeyId || '')}"></div>
+        <div><label>Quiet Hours Start (0-23)</label><input id="s-quiet-start" type="number" value="${esc(SETTINGS.quietStart ?? 20)}"></div>
+        <div><label>Quiet Hours End (0-23)</label><input id="s-quiet-end" type="number" value="${esc(SETTINGS.quietEnd ?? 8)}"></div>
+        <div><label>Daily Cap / Parent (non-critical)</label><input id="s-cap" type="number" value="${esc(SETTINGS.dailyCap ?? 5)}"></div>
+        <div><label>GPS Geofence Attendance</label><select id="s-geofence">
+          <option value="false" ${!SETTINGS.geofenceEnabled ? 'selected' : ''}>OFF</option>
+          <option value="true" ${SETTINGS.geofenceEnabled ? 'selected' : ''}>ON (campus only)</option></select></div>
+        <div><label>School Latitude</label><input id="s-lat" value="${esc(SETTINGS.schoolLat || '')}"></div>
+        <div><label>School Longitude</label><input id="s-lng" value="${esc(SETTINGS.schoolLng || '')}"></div>
+        <div><label>Geofence Radius (metres)</label><input id="s-radius" type="number" value="${esc(SETTINGS.geofenceRadius ?? 300)}"></div>
+        <div><label>SMS Fallback</label><select id="s-sms">
+          <option value="false" ${!SETTINGS.smsFallbackEnabled ? 'selected' : ''}>OFF</option>
+          <option value="true" ${SETTINGS.smsFallbackEnabled ? 'selected' : ''}>ON (needs SMS API env)</option></select></div>
       </div><div class="modal-actions"><button class="btn gold" type="submit">Save Branding</button></div></form>
       <p style="color:var(--muted);font-size:13px">Name and colour apply instantly to the sidebar, login page and title.</p>
     </div>
@@ -917,14 +976,19 @@ async function viewSettings() {
   $('#settings-form').onsubmit = async (e) => { e.preventDefault();
     SETTINGS = await api('/api/settings', { method: 'PUT', body: {
       schoolName: $('#s-name').value, tagline: $('#s-tagline').value, theme: $('#s-theme').value,
-      academicYear: $('#s-year').value, logoText: $('#s-logo').value } });
+      academicYear: $('#s-year').value, logoText: $('#s-logo').value,
+      upiId: $('#s-upi').value, customDomain: $('#s-domain').value, razorpayKeyId: $('#s-razorpay').value,
+      quietStart: Number($('#s-quiet-start').value), quietEnd: Number($('#s-quiet-end').value),
+      dailyCap: Number($('#s-cap').value), geofenceEnabled: $('#s-geofence').value === 'true',
+      schoolLat: $('#s-lat').value, schoolLng: $('#s-lng').value,
+      geofenceRadius: Number($('#s-radius').value), smsFallbackEnabled: $('#s-sms').value === 'true' } });
     toast('Branding saved ✓'); renderShell(); go('settings'); };
 }
 function userForm(id) {
   const u = userCache.find(x => x.id === id) || { role: 'teacher' };
   openForm(id ? 'Edit User (leave password blank to keep current)' : 'New User', [
     { k:'name', label:'Name', required:true }, { k:'email', label:'Email', required:true },
-    { k:'role', label:'Role', type:'select', options:['admin','teacher','parent','student'] },
+    { k:'role', label:'Role', type:'select', options:['admin','teacher','office','super','parent','student'] },
     { k:'password', label: id ? 'New Password (optional)' : 'Password', type:'password' },
   ], { ...u, password: '' }, (data) => {
     if (id && !data.password) delete data.password;
@@ -932,10 +996,468 @@ function userForm(id) {
   });
 }
 
+
+// ---------- guardians & approvals ----------
+let guardianCache = [];
+async function viewGuardians() {
+  [guardianCache, stuCache] = await Promise.all([api('/api/guardians'), api('/api/students')]);
+  $('#view').innerHTML = `
+    <div class="panel"><p style="color:var(--muted);font-size:13.5px;margin-bottom:12px">
+      Parents use <b>WhatsApp only</b> — no parent app. A parent can also self-register by sending
+      <b>REGISTER &lt;student code&gt;</b> (e.g. REGISTER STU-001) to the school WhatsApp number, then OTP, then office approval.
+      Unverified numbers get no student data. STOP opts out of all messages except OTP.</p>
+      <div class="toolbar"><h3 style="margin:0">👨‍👩‍👧 Guardians (${guardianCache.length})</h3><div class="spacer"></div>
+      <button class="btn gold" onclick="guardianForm()">+ Add Guardian (OTP sent)</button></div>
+      ${table(['Guardian','Phone','Children','Status','Language','Opt-out','Via','Actions'],
+        guardianCache.map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${esc(g.phone)}</td>
+          <td>${(g.students || []).map(s => esc(s.name) + ' (' + esc(s.studentCode) + ')').join('<br>') || '-'}</td>
+          <td>${badge(g.status)}</td><td>${g.language === 'hi' ? 'Hindi' : 'English'}</td>
+          <td>${g.optOut ? badge('STOP') : '-'}</td><td>${esc(g.createdVia)}</td>
+          <td style="white-space:nowrap">
+            ${g.status === 'pending-approval' ? `<button class="btn small green" onclick="guardianAction('${g.id}','approve')">Approve</button>
+              <button class="btn small danger" onclick="guardianAction('${g.id}','reject')">Reject</button>` : ''}
+            ${g.status === 'pending-otp' ? `<button class="btn small ghost" onclick="guardianAction('${g.id}','resend-otp')">Resend OTP</button>` : ''}
+            ${g.status !== 'restricted' ? `<button class="btn small ghost" onclick="guardianAction('${g.id}','restrict')">Restrict</button>`
+              : `<button class="btn small green" onclick="guardianAction('${g.id}','unrestrict')">Unrestrict</button>`}
+            <button class="btn small ghost" onclick="guardianAddChild('${g.id}')">+ Child</button>
+            <button class="btn small danger" onclick="crudDelete('guardians','${g.id}',viewGuardians)">Delete</button>
+          </td></tr>`))}
+    </div>`;
+}
+function guardianForm() {
+  openForm('Add Guardian — OTP will be queued on WhatsApp', [
+    { k:'name', label:'Guardian Name', required:true }, { k:'phone', label:'WhatsApp Phone (10 digit)', required:true },
+    { k:'studentId', label:'Student', type:'select', full:true,
+      options: stuCache.map(s => ({ value:s.id, label:`${s.name} — Class ${s.className}-${s.section} (${s.studentCode})` })) },
+    { k:'language', label:'Message Language', type:'select', options:[{value:'en',label:'English'},{value:'hi',label:'Hindi'}] },
+  ], {}, async (data) => {
+    const d = await api('/api/guardians', { method:'POST', body:data });
+    toast(d.note); viewGuardians();
+  });
+}
+async function guardianAction(id, action) {
+  const d = await api(`/api/guardians/${id}/${action}`, { method:'POST', body:{} });
+  toast('Guardian ' + action + ': ' + d.guardian.status); viewGuardians();
+  if (VIEW === 'approvals') viewApprovals();
+}
+function guardianAddChild(id) {
+  openForm('Link another child (siblings)', [
+    { k:'studentId', label:'Student', type:'select', full:true,
+      options: stuCache.map(s => ({ value:s.id, label:`${s.name} — Class ${s.className}-${s.section} (${s.studentCode})` })) },
+  ], {}, async (data) => { await api(`/api/guardians/${id}/add-student`, { method:'POST', body:data }); toast('Child linked ✓'); viewGuardians(); });
+}
+async function viewApprovals() {
+  const list = await api('/api/approvals');
+  $('#view').innerHTML = `<div class="panel"><h3>✅ Pending Guardian Approvals (${list.length})</h3>
+    <p style="color:var(--muted);font-size:13.5px;margin-bottom:12px">Self-registered parents who verified OTP. Approve only after checking the number belongs to the child's guardian.</p>
+    ${table(['Guardian','Phone','Child','Language','Registered','Actions'],
+      list.map(g => `<tr><td><b>${esc(g.name)}</b></td><td>${esc(g.phone)}</td>
+        <td>${(g.students || []).map(s => esc(s.name) + ' Class ' + esc(s.className) + ' (' + esc(s.studentCode) + ')').join('<br>')}</td>
+        <td>${g.language === 'hi' ? 'Hindi' : 'English'}</td><td>${esc(g.createdAt || '')}</td>
+        <td><button class="btn small green" onclick="guardianAction('${g.id}','approve')">Approve</button>
+        <button class="btn small danger" onclick="guardianAction('${g.id}','reject')">Reject</button></td></tr>`))}
+    </div>`;
+}
+
+// ---------- notifications / delivery ----------
+async function viewNotifications() {
+  const d = await api('/api/notifications/report');
+  const c = d.counts;
+  $('#view').innerHTML = `
+    <div class="cards">
+      <div class="stat"><div class="n">${d.total}</div><div class="l">Total Notifications</div></div>
+      <div class="stat"><div class="n">${(c.queued || 0) + (c['queued-quiet-hours'] || 0)}</div><div class="l">Queued ${d.whatsappConnected ? '' : '(API not connected)'}</div></div>
+      <div class="stat"><div class="n">${c.sent || 0}</div><div class="l">Sent</div></div>
+      <div class="stat"><div class="n">${c.delivered || 0}</div><div class="l">Delivered</div></div>
+      <div class="stat"><div class="n">${c.failed || 0}</div><div class="l">Failed</div></div>
+      <div class="stat"><div class="n">${c['opted-out'] || 0}</div><div class="l">Opted Out (STOP)</div></div>
+    </div>
+    <div class="panel"><div class="toolbar"><h3 style="margin:0">📨 Delivery Report</h3><div class="spacer"></div>
+      ${ME.role === 'admin' ? '<button class="btn ghost" onclick="runJobsUi()">Run Reminders Job</button>' : ''}
+      <button class="btn gold" onclick="retryFailed()">Retry Failed</button></div>
+      <p style="color:var(--muted);font-size:13px;margin-bottom:12px">WhatsApp API: <b>${d.whatsappConnected ? 'Connected' : 'Not connected — messages stay honestly queued'}</b> •
+      SMS: <b>${d.smsConnected ? 'Connected' : 'Not connected'}</b> • Quiet hours ${SETTINGS.quietStart}:00–${SETTINGS.quietEnd}:00 for non-critical •
+      Daily cap ${SETTINGS.dailyCap} non-critical per parent • Absent/late/receipt are critical and bypass quiet hours/cap (STOP still respected except OTP).</p>
+      ${table(['Date','To','Template','Channel','Critical','Status','Attempts','Message'],
+        d.list.map(n => `<tr><td>${esc(n.date)}</td><td>${esc(n.to)}</td><td>${esc(n.template)}</td><td>${esc(n.channel)}</td>
+          <td>${n.critical ? 'Yes' : '-'}</td><td>${badge(n.displayStatus)}</td><td>${n.attempts}</td>
+          <td style="max-width:340px">${esc(n.body)}${n.error ? '<br><small style="color:var(--red)">' + esc(n.error) + '</small>' : ''}</td></tr>`))}
+    </div>`;
+}
+async function retryFailed() {
+  const d = await api('/api/notifications/retry', { method:'POST', body:{} });
+  toast('Retried ' + d.retried + ' failed notifications'); viewNotifications();
+}
+async function runJobsUi() {
+  const d = await api('/api/jobs/run', { method:'POST', body:{} });
+  toast(`Jobs: fee reminders ${d.feeReminders}, exam reminders ${d.examReminders}, risk alerts ${d.riskAlerts}`);
+  viewNotifications();
+}
+
+// ---------- risk radar ----------
+async function viewRisk() {
+  const d = await api('/api/risk');
+  const zoneBadge = (z) => `<span class="badge ${z === 'Red' ? 'red' : z === 'Yellow' ? 'gold' : 'green'}">${z}</span>`;
+  $('#view').innerHTML = `
+    <div class="cards">
+      <div class="stat"><div class="n" style="color:var(--red)">${d.counts.Red}</div><div class="l">🔴 Red Zone</div></div>
+      <div class="stat"><div class="n" style="color:#92400e">${d.counts.Yellow}</div><div class="l">🟡 Yellow Zone</div></div>
+      <div class="stat"><div class="n" style="color:var(--green)">${d.counts.Green}</div><div class="l">🟢 Green Zone</div></div>
+    </div>
+    <div class="panel"><h3>🚨 AI Early Warning Risk Radar (rule-based)</h3>
+      <p style="color:var(--muted);font-size:13px;margin-bottom:12px">Score from attendance % + marks average + overdue fees. Weekly Red-zone WhatsApp alert goes to verified guardians via the reminders job.</p>
+      ${table(['Student','Code','Class','Attendance','Marks Avg','Fee Balance','Score','Zone','Reasons'],
+        d.list.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.studentCode || '')}</td><td>${esc(r.className)}-${esc(r.section)}</td>
+          <td>${r.attendancePct === null ? '-' : r.attendancePct + '%'}</td><td>${r.marksAvg === null ? '-' : r.marksAvg + '%'}</td>
+          <td>${money(r.feeBalance)}</td><td><b>${r.score}</b></td><td>${zoneBadge(r.zone)}</td>
+          <td>${esc(r.reasons.join('; '))}</td></tr>`))}
+    </div>`;
+}
+
+// ---------- teacher quick ----------
+let quickState = { className: '', marks: {} };
+async function viewTeacherQuick() {
+  stuCache = await api('/api/students');
+  const classes = [...new Set(stuCache.map(s => s.className))].sort((a, b) => a - b);
+  if (!quickState.className) quickState.className = ME.className || classes[0] || '';
+  const students = stuCache.filter(s => s.className === quickState.className);
+  quickState.marks = {};
+  students.forEach(s => quickState.marks[s.id] = 'Present');
+  examCache = await api('/api/exams');
+  const classExams = examCache.filter(e => e.className === quickState.className);
+  $('#view').innerHTML = `
+    <div class="panel"><div class="toolbar"><h3 style="margin:0">⚡ Teacher Quick — Class ${esc(quickState.className)}</h3>
+      <select onchange="quickState.className=this.value;viewTeacherQuick()">
+        ${classes.map(c => `<option value="${c}" ${c === quickState.className ? 'selected' : ''}>Class ${c}</option>`).join('')}</select>
+      <div class="spacer"></div><span id="quick-count" style="font-weight:700"></span></div>
+      <p style="color:var(--muted);font-size:13px;margin-bottom:10px">Everyone is Present by default — tap only Absent/Late students, then Submit. Parents of absent/late students get a WhatsApp alert immediately (queued if API not connected).
+      ${SETTINGS.geofenceEnabled ? '<b>GPS geofence is ON — location permission is required.</b>' : 'GPS geofence is OFF.'}</p>
+      <div id="quick-list">${students.map(s => `
+        <div class="quick-row"><div class="quick-name"><b>${esc(s.name)}</b><small>Roll ${esc(s.roll)} • ${esc(s.studentCode || '')}</small></div>
+        <div class="seg" id="seg_${s.id}">
+          ${['Present','Absent','Late'].map(st => `<button class="${st === 'Present' ? 'on ' + st.toLowerCase() : ''}" onclick="quickSet('${s.id}','${st}')">${st}</button>`).join('')}
+        </div></div>`).join('') || '<p>No students in this class.</p>'}</div>
+      <div class="sticky-submit"><button class="btn gold" style="width:100%;padding:15px;font-size:16px" onclick="quickSubmit()">Submit Attendance</button></div>
+    </div>
+    <div class="grid2">
+    <div class="panel"><h3>📚 Post Homework (parents get WhatsApp)</h3>
+      <form id="quick-hw"><div class="form-grid">
+        <div><label>Subject</label><input id="qh-subject" required></div>
+        <div><label>Due Date</label><input id="qh-due" type="date" value="${today()}"></div>
+        <div class="full"><label>Homework</label><input id="qh-title" required></div>
+      </div><div class="modal-actions"><button class="btn gold" type="submit">Post Homework</button></div></form>
+    </div>
+    <div class="panel"><h3>🎤 Voice-to-Remark</h3>
+      <div class="form-grid">
+        <div class="full"><label>Student</label><select id="qr-student">${students.map(s =>
+          `<option value="${s.id}">${esc(s.name)} (Roll ${esc(s.roll)})</option>`).join('')}</select></div>
+        <div class="full"><label>Remark (speak or type)</label><textarea id="qr-text" rows="3" placeholder="Tap mic and speak, or type here"></textarea></div>
+      </div>
+      <div class="modal-actions">
+        <button class="btn ghost" onclick="voiceRemark()">🎤 Speak</button>
+        <button class="btn ghost" onclick="polishRemarkUi()">Polish</button>
+        <button class="btn gold" onclick="publishRemark()">Publish to Parent</button>
+      </div>
+      <p style="color:var(--muted);font-size:12.5px">Polish = rule-based cleanup. Voice uses your browser speech recognition if available.</p>
+    </div></div>
+    <div class="panel"><h3>🏆 Marks Quick Entry + Analysis</h3>
+      <div class="toolbar"><select id="qm-exam">${classExams.map(e =>
+        `<option value="${e.id}">${esc(e.name)} — ${esc(e.subject)} (Max ${e.maxMarks})</option>`).join('') || '<option value="">No exam for this class</option>'}</select>
+        <button class="btn gold" onclick="quickMarks()">Enter Marks</button>
+        <button class="btn ghost" onclick="marksAnalysisUi()">Class Analysis</button></div>
+      <div id="qm-analysis"></div>
+    </div>`;
+  quickCount();
+  const hwForm = $('#quick-hw');
+  if (hwForm) hwForm.onsubmit = async (e) => { e.preventDefault();
+    try {
+      const d = await api('/api/homework', { method:'POST', body:{
+        className: quickState.className, section:'A', subject: $('#qh-subject').value,
+        title: $('#qh-title').value, description:'', date: today(), dueDate: $('#qh-due').value, teacher: ME.name } });
+      toast('Homework posted ✓ Parent notifications queued: ' + (d.notificationsQueued || 0));
+      hwForm.reset();
+    } catch (err) { toast(err.message); } };
+}
+function quickSet(id, status) {
+  quickState.marks[id] = status;
+  document.querySelectorAll('#seg_' + id + ' button').forEach(b => {
+    b.className = b.textContent === status ? 'on ' + status.toLowerCase() : '';
+  });
+  quickCount();
+}
+function quickCount() {
+  const vals = Object.values(quickState.marks);
+  const el = $('#quick-count'); if (!el) return;
+  el.textContent = `Present ${vals.filter(v => v === 'Present').length} • Absent ${vals.filter(v => v === 'Absent').length} • Late ${vals.filter(v => v === 'Late').length}`;
+}
+async function quickSubmit() {
+  const records = Object.entries(quickState.marks).map(([personId, status]) => ({ personId, status }));
+  const body = { date: today(), type:'student', className: quickState.className, records };
+  if (SETTINGS.geofenceEnabled) {
+    try {
+      const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 8000 }));
+      body.lat = pos.coords.latitude; body.lng = pos.coords.longitude;
+    } catch { toast('Location permission is required (GPS geofence ON)'); return; }
+  }
+  try {
+    const d = await api('/api/attendance/bulk', { method:'POST', body });
+    toast(`Attendance saved ✓ Present ${d.summary.present}, Absent ${d.summary.absent}, Late ${d.summary.late} • Parents informed: ${d.parentsInformed} queued`);
+  } catch (e) { toast(e.message); }
+}
+function voiceRemark() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { toast('Speech recognition not available in this browser — please type'); return; }
+  const rec = new SR(); rec.lang = 'hi-IN'; rec.interimResults = false;
+  rec.onresult = (e) => { $('#qr-text').value = e.results[0][0].transcript; };
+  rec.onerror = () => toast('Voice input failed — please type');
+  rec.start(); toast('Listening... speak now');
+}
+async function polishRemarkUi() {
+  const d = await api('/api/remarks/polish', { method:'POST', body:{ text: $('#qr-text').value } });
+  $('#qr-text').value = d.polished; toast('Polished ✓');
+}
+async function publishRemark() {
+  const text = $('#qr-text').value.trim();
+  if (!text) { toast('Write or speak a remark first'); return; }
+  const d = await api('/api/remarks', { method:'POST', body:{ studentId: $('#qr-student').value, text, teacher: ME.name } });
+  toast('Remark published ✓ Parent notifications queued: ' + (d.notificationsQueued || 0));
+  $('#qr-text').value = '';
+}
+async function quickMarks() {
+  const examId = $('#qm-exam').value;
+  if (!examId) { toast('No exam for this class'); return; }
+  marksCache = await api('/api/marks');
+  marksEntry(examId);
+}
+async function marksAnalysisUi() {
+  const examId = $('#qm-exam').value;
+  const d = await api('/api/marks/analysis' + (examId ? '?examId=' + examId : ''));
+  $('#qm-analysis').innerHTML = d.count ? `
+    <p><b>Class average:</b> ${d.classAverage}% • <b>Topper:</b> ${esc(d.topper.name)} (${d.topper.avg}%) • <b>Entries:</b> ${d.count}</p>
+    <p style="margin-top:6px"><b>Weak chapters (&lt;60%):</b> ${d.weakChapters.length ? d.weakChapters.map(w => esc(w.chapter) + ' ' + w.avg + '%').join(', ') : 'none'}</p>`
+    : '<p>No marks entered yet for this exam.</p>';
+}
+
+// ---------- AI coach ----------
+async function viewAiCoach() {
+  stuCache = await api('/api/students');
+  $('#view').innerHTML = `
+    <div class="panel"><h3>🧠 AI Study Coach (rule-based)</h3>
+      <div class="toolbar"><select id="ai-student" style="min-width:240px">${stuCache.map(s =>
+        `<option value="${s.id}">${esc(s.name)} — Class ${esc(s.className)}-${esc(s.section)}</option>`).join('')}</select>
+        <button class="btn gold" onclick="studyCoachUi()">7-Day Plan + Practice</button>
+        <button class="btn ghost" onclick="parentSummaryUi(false)">Parent Summary</button>
+        <button class="btn ghost" onclick="parentSummaryUi(true)">Queue Summary to Guardian</button></div>
+      <div id="ai-out"></div>
+    </div>
+    <div class="panel"><h3>❓ Doubt Solver (Hinglish, rule-based)</h3>
+      <form id="doubt-form"><div class="form-grid">
+        <div class="full"><label>Your doubt</label><input id="doubt-q" placeholder="e.g. Maths me quadratic equation kaise solve karein?" required></div>
+      </div><div class="modal-actions"><button class="btn gold" type="submit">Solve Step-by-Step</button></div></form>
+      <div id="doubt-out" style="white-space:pre-line;line-height:1.7"></div>
+      <p style="color:var(--muted);font-size:12.5px">Exam cheating guardrail: exam paper/answers are refused; revision help is offered instead.</p>
+    </div>`;
+  $('#doubt-form').onsubmit = async (e) => { e.preventDefault();
+    try { const d = await api('/api/ai/doubt', { method:'POST', body:{ question: $('#doubt-q').value } });
+      $('#doubt-out').textContent = d.answer; }
+    catch (err) { $('#doubt-out').textContent = err.message; } };
+}
+async function studyCoachUi() {
+  try {
+    const d = await api('/api/ai/study-coach', { method:'POST', body:{ studentId: $('#ai-student').value } });
+    $('#ai-out').innerHTML = `<p><b>${esc(d.student)}</b> • Marks average ${d.marksAvg === null ? 'n/a' : d.marksAvg + '%'} •
+      Weak: ${d.weak.map(w => esc(w.subject) + ' (' + esc(w.chapter) + ')').join(', ')}</p>
+      ${table(['Day','Subject','Chapter','Task'], d.plan.map(p => `<tr><td><b>${p.day}</b></td><td>${esc(p.subject)}</td><td>${esc(p.chapter)}</td><td>${esc(p.task)}</td></tr>`))}
+      <h4 style="margin:14px 0 8px">10 Practice Questions</h4>
+      <ol style="margin-left:20px;line-height:1.8">${d.questions.map(q => `<li>${esc(q.question)}</li>`).join('')}</ol>
+      <p style="color:var(--muted);font-size:12.5px;margin-top:10px">${esc(d.note)}</p>`;
+  } catch (e) { $('#ai-out').innerHTML = `<p>⚠️ ${esc(e.message)}</p>`; }
+}
+async function parentSummaryUi(queue) {
+  const d = await api('/api/ai/parent-summary', { method:'POST', body:{ studentId: $('#ai-student').value, queue } });
+  $('#ai-out').innerHTML = `<div class="panel" style="margin:0">${esc(d.summary)}${queue ? `<br><b>Queued to guardians: ${d.queued}</b>` : ''}</div>`;
+}
+
+// ---------- import ----------
+let importCsvText = '';
+async function viewImport() {
+  $('#view').innerHTML = `<div class="panel"><h3>📥 Excel / CSV Import — Students + Guardians</h3>
+    <p style="color:var(--muted);font-size:13.5px;margin-bottom:12px">Columns: <code>name,className,section,admissionNo,guardianName,guardianPhone,guardian2Name,guardian2Phone</code>.
+    Preview first — valid / duplicate / invalid rows are shown. Confirm merges duplicates (same admissionNo) and queues OTP for new guardians.</p>
+    <div class="form-grid">
+      <div class="full"><label>Upload CSV file</label><input type="file" id="imp-file" accept=".csv,text/csv"></div>
+      <div class="full"><label>Or paste CSV</label><textarea id="imp-csv" rows="7" placeholder="name,className,section,admissionNo,guardianName,guardianPhone&#10;Test Student,6,A,KS20269999,Test Parent,9876543210"></textarea></div>
+    </div>
+    <div class="modal-actions">
+      <button class="btn ghost" onclick="importPreviewUi()">Preview</button>
+      <button class="btn gold" id="imp-confirm" onclick="importConfirmUi()" disabled>Confirm Import (merge duplicates)</button>
+    </div>
+    <div id="imp-out"></div>
+  </div>
+  <div class="panel"><h3>📤 Export CSV</h3>
+    <div class="toolbar">
+      <a class="btn ghost" href="/api/export/students.csv">Students CSV</a>
+      <a class="btn ghost" href="/api/export/fees.csv">Fees CSV</a>
+      <a class="btn ghost" href="/api/export/notifications.csv">Notifications CSV</a>
+    </div></div>`;
+  $('#imp-file').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    $('#imp-csv').value = await f.text();
+  };
+}
+async function importPreviewUi() {
+  importCsvText = $('#imp-csv').value;
+  const d = await api('/api/import/preview', { method:'POST', body:{ csv: importCsvText } });
+  $('#imp-confirm').disabled = false;
+  $('#imp-out').innerHTML = `<p style="margin:12px 0"><b>Total ${d.summary.total} • Valid ${d.summary.valid} •
+    Duplicate ${d.summary.duplicate} • Invalid ${d.summary.invalid}</b></p>` +
+    table(['Row','Student','Class','Admission No','Guardian Phone','Status','Issues'],
+      d.rows.map(r => `<tr><td>${r.row}</td><td>${esc(r.name)}</td><td>${esc(r.className)}-${esc(r.section)}</td>
+        <td>${esc(r.admissionNo)}</td><td>${esc(r.guardianPhone)}</td><td>${badge(r.status)}</td><td>${esc(r.issues.join(', '))}</td></tr>`));
+}
+async function importConfirmUi() {
+  const d = await api('/api/import/confirm', { method:'POST', body:{ csv: importCsvText || $('#imp-csv').value, mergeDuplicates:true } });
+  toast(`Import done: created ${d.created}, merged ${d.merged}, guardians ${d.guardiansCreated}, skipped ${d.skipped}`);
+  importPreviewUi();
+}
+
+// ---------- audit / usage ----------
+async function viewAudit() {
+  const list = await api('/api/audit');
+  $('#view').innerHTML = `<div class="panel"><h3>🧾 Audit Log</h3>
+    ${table(['Time','Actor','Action','Detail'],
+      list.map(a => `<tr><td>${esc(String(a.at).slice(0, 19).replace('T', ' '))}</td><td>${esc(a.actor)}</td>
+        <td>${badge(a.action)}</td><td>${esc(a.detail)}</td></tr>`))}</div>`;
+}
+async function viewUsage() {
+  const d = await api('/api/usage');
+  const bar = (pct) => `<div style="background:var(--border);border-radius:8px;height:14px;overflow:hidden">
+    <div style="height:100%;width:${Math.min(100, pct)}%;background:${pct >= 100 ? 'var(--red)' : pct >= 80 ? '#d97706' : 'var(--green)'}"></div></div>`;
+  $('#view').innerHTML = `<div class="panel"><h3>📊 Usage Meter — Plan: ${esc(d.plan)}</h3>
+    ${d.warnings.map(w => `<p style="color:var(--red);font-weight:700;margin-bottom:8px">⚠️ ${esc(w)}</p>`).join('')}
+    <p style="margin:12px 0 6px"><b>Students:</b> ${d.students} / ${d.studentLimit} (${d.studentsPct}%)</p>${bar(d.studentsPct)}
+    <p style="margin:16px 0 6px"><b>Notifications this month:</b> ${d.notificationsThisMonth} / ${d.notificationCap} (${d.notificationsPct}%)</p>${bar(d.notificationsPct)}
+    <p style="color:var(--muted);font-size:13px;margin-top:14px">Warnings appear at 80% and 100% of plan limits. Super Admin can change caps per school.</p>
+  </div>`;
+}
+
+// ---------- super admin ----------
+let schoolCache = [];
+async function viewSuperAdmin() {
+  schoolCache = await api('/api/schools');
+  $('#view').innerHTML = `
+    <div class="panel"><div class="toolbar"><h3 style="margin:0">🏫 Schools (${schoolCache.length})</h3><div class="spacer"></div>
+      <button class="btn ghost" onclick="seedDemoSchool()">Seed Demo School</button>
+      <button class="btn gold" onclick="schoolForm()">+ New School</button></div>
+      <p style="color:var(--muted);font-size:13px;margin-bottom:12px">New school creates the record + subdomain name. DNS and WhatsApp instance setup are <b>pending setup</b> — not auto-provisioned, never faked.</p>
+      ${table(['School','Subdomain','Plan','Flags','Caps','Billing','WhatsApp','Invoices','Actions'],
+        schoolCache.map(s => `<tr><td><b>${esc(s.name)}</b><br><small>${esc(s.slug)}</small></td><td>${esc(s.subdomain)}</td>
+          <td>${badge(s.plan)}</td>
+          <td>${Object.entries(s.featureFlags || {}).map(([k, v]) => `${k}: <b>${v ? 'ON' : 'OFF'}</b>`).join('<br>')}</td>
+          <td>Students ${s.usageCaps.students}<br>Notif/mo ${s.usageCaps.notificationsMonthly}</td>
+          <td>${badge(s.billing.status)}<br>₹${s.billing.perStudentRate}/student/mo<br>Grace ${s.billing.graceDays} days</td>
+          <td>${esc(s.whatsappInstance)}</td>
+          <td>${(s.invoices || []).map(i => esc(i.month) + ' ' + money(i.amount) + ' ' + esc(i.status)).join('<br>') || '-'}</td>
+          <td style="white-space:nowrap">
+            <button class="btn small ghost" onclick="schoolEdit('${s.id}')">Plan / Flags</button>
+            <button class="btn small ghost" onclick="schoolAction('${s.id}','invoice')">Invoice</button>
+            ${s.billing.status === 'paused'
+              ? `<button class="btn small green" onclick="schoolAction('${s.id}','resume')">Resume</button>`
+              : `<button class="btn small danger" onclick="schoolAction('${s.id}','pause')">Pause</button>`}
+            <button class="btn small danger" onclick="schoolDelete('${s.id}','${esc(s.slug)}')">Delete</button>
+          </td></tr>`))}
+    </div>`;
+}
+function schoolForm() {
+  openForm('New School Onboarding', [
+    { k:'name', label:'School Name', required:true, full:true },
+    { k:'slug', label:'Slug (subdomain)' },
+    { k:'plan', label:'Plan', type:'select', options:['Basic','Pro','AI-Max'] },
+    { k:'perStudentRate', label:'Rate ₹ / student / month', type:'number' },
+    { k:'studentCap', label:'Student Cap', type:'number' },
+    { k:'notificationCap', label:'Notifications / Month Cap', type:'number' },
+  ], { plan:'Basic', perStudentRate:50, studentCap:500, notificationCap:5000 }, async (data) => {
+    const d = await api('/api/schools', { method:'POST', body:data });
+    toast(d.note || 'School created'); viewSuperAdmin();
+  });
+}
+function schoolEdit(id) {
+  const s = schoolCache.find(x => x.id === id);
+  openModal('Plan & Feature Flags — ' + s.name, `
+    <div class="form-grid">
+      <div><label>Plan</label><select id="sc-plan">${['Basic','Pro','AI-Max'].map(p =>
+        `<option ${p === s.plan ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+      <div><label>Billing Status</label><select id="sc-billing">${['active','grace','paused'].map(p =>
+        `<option ${p === s.billing.status ? 'selected' : ''}>${p}</option>`).join('')}</select></div>
+      ${['cctvAttendance','aiCoach','doubtSolver','broadcast'].map(f => `
+        <div><label>${f}</label><select id="sc-flag-${f}">
+          <option value="true" ${s.featureFlags[f] ? 'selected' : ''}>ON</option>
+          <option value="false" ${!s.featureFlags[f] ? 'selected' : ''}>OFF</option></select></div>`).join('')}
+      <div><label>Student Cap</label><input id="sc-cap-students" type="number" value="${s.usageCaps.students}"></div>
+      <div><label>Notifications / Month</label><input id="sc-cap-notif" type="number" value="${s.usageCaps.notificationsMonthly}"></div>
+    </div>
+    <div class="modal-actions"><button class="btn ghost" onclick="closeModal()">Cancel</button>
+    <button class="btn gold" onclick="schoolSave('${id}')">Save</button></div>`);
+}
+async function schoolSave(id) {
+  const flags = {};
+  ['cctvAttendance','aiCoach','doubtSolver','broadcast'].forEach(f => flags[f] = $('#sc-flag-' + f).value === 'true');
+  await api('/api/schools/' + id, { method:'PUT', body:{ plan: $('#sc-plan').value, featureFlags: flags,
+    billing:{ status: $('#sc-billing').value },
+    usageCaps:{ students: Number($('#sc-cap-students').value), notificationsMonthly: Number($('#sc-cap-notif').value) } } });
+  closeModal(); toast('School updated ✓'); viewSuperAdmin();
+}
+async function schoolAction(id, action) {
+  const d = await api(`/api/schools/${id}/${action}`, { method:'POST', body:{} });
+  toast(action === 'invoice' ? 'Invoice created: ' + money(d.invoice.amount) : 'School ' + action + ' done');
+  viewSuperAdmin();
+}
+async function seedDemoSchool() {
+  await api('/api/schools/seed-demo', { method:'POST', body:{} });
+  toast('Demo school seeded ✓'); viewSuperAdmin();
+}
+async function schoolDelete(id, slug) {
+  const confirmText = prompt('Export data first (Import / Export page). To delete this school record, type: DELETE ' + slug);
+  if (!confirmText) return;
+  try {
+    await api(`/api/schools/${id}/delete`, { method:'POST', body:{ confirm: confirmText } });
+    toast('School deleted'); viewSuperAdmin();
+  } catch (e) { toast(e.message); }
+}
+
+// ---------- add-ons ----------
+async function viewAddons() {
+  const d = await api('/api/addons');
+  const row = (icon, name, connected, note) => `<div style="display:flex;gap:12px;padding:13px 0;border-bottom:1px solid var(--border)">
+    <div style="font-size:22px">${icon}</div><div style="flex:1"><b>${name}</b> ${badge(connected ? 'Connected' : 'Not connected')}
+    <p style="color:var(--muted);font-size:13px;margin-top:3px">${esc(note)}</p></div></div>`;
+  $('#view').innerHTML = `<div class="panel"><h3>🔌 Add-ons & Integrations (honest status)</h3>
+    ${row('💬', 'WhatsApp API', d.whatsapp.connected, d.whatsapp.note)}
+    ${row('📱', 'SMS Fallback', d.sms.connected, d.sms.note + ' Fallback toggle: ' + (d.sms.fallbackEnabled ? 'ON' : 'OFF') + ' (Settings)')}
+    ${row('💳', 'Razorpay Online Fees', d.razorpay.connected, d.razorpay.note + ` Key ID set: ${d.razorpay.keyIdSet}, secret env set: ${d.razorpay.secretSet}`)}
+    ${row('🏦', 'UPI Pay Links', d.upi.connected, d.upi.note + (d.upi.upiId ? ' UPI ID: ' + d.upi.upiId : ''))}
+    ${row('📹', 'CCTV / Face Attendance', d.cctvAttendance.connected, d.cctvAttendance.note + ' Flag: ' + (d.cctvAttendance.enabled ? 'ON' : 'OFF'))}
+    ${row('🚌', 'Bus GPS + Arrival Alert', d.busGps.connected, d.busGps.note)}
+    ${row('📝', 'Admissions Enquiry CRM', d.admissionsCrm.connected, d.admissionsCrm.note)}
+    ${row('🌐', 'Custom Domain / White-Label', !!d.customDomain.domain, d.customDomain.note + (d.customDomain.domain ? ' Domain: ' + d.customDomain.domain : ''))}
+    <p style="margin-top:14px"><b>Plan:</b> ${esc(d.plan)} • <b>Feature flags:</b>
+      ${Object.entries(d.featureFlags || {}).map(([k, v]) => k + ' ' + (v ? 'ON' : 'OFF')).join(' • ')}</p>
+    <p style="color:var(--muted);font-size:13px;margin-top:8px">Data exit: export CSVs from Import / Export, then Super Admin can delete the school record with typed confirmation.</p>
+  </div>`;
+}
+
+async function sendReportCardUi() {
+  const d = await api('/api/reportcard/' + $('#rc-student').value + '/send',
+    { method:'POST', body:{ exam: $('#rc-exam').value } });
+  toast('Report card queued to guardians: ' + d.queued);
+}
 const VIEWS = { dashboard: viewDashboard, genie: viewGenie, admissions: viewAdmissions,
   students: viewStudents, attendance: viewAttendance, fees: viewFees, timetable: viewTimetable,
   exams: viewExams, homework: viewHomework, transport: viewTransport, library: viewLibrary,
-  communication: viewCommunication, hr: viewHr, settings: viewSettings };
+  communication: viewCommunication, hr: viewHr, settings: viewSettings,
+  guardians: viewGuardians, approvals: viewApprovals, notifications: viewNotifications,
+  risk: viewRisk, teacherQuick: viewTeacherQuick, aiCoach: viewAiCoach, import: viewImport,
+  audit: viewAudit, usage: viewUsage, superAdmin: viewSuperAdmin, addons: viewAddons };
 
 // ---------- init ----------
 (async () => {
@@ -944,3 +1466,29 @@ const VIEWS = { dashboard: viewDashboard, genie: viewGenie, admissions: viewAdmi
     ME = d.user; SETTINGS = d.settings; renderShell();
   } catch { renderLogin(); }
 })();
+
+// ---------- installable app (PWA: Android + iOS) ----------
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+}
+let deferredInstallPrompt = null;
+window.addEventListener('beforeinstallprompt', (e) => {
+  e.preventDefault();
+  deferredInstallPrompt = e;
+  if (document.getElementById('install-app-btn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'install-app-btn';
+  btn.textContent = '📱 Install App';
+  btn.style.cssText = 'position:fixed;right:16px;bottom:16px;z-index:9999;padding:12px 18px;border:0;border-radius:999px;background:#0f4c81;color:#fff;font-weight:700;box-shadow:0 4px 16px rgba(0,0,0,.25);cursor:pointer';
+  btn.onclick = async () => {
+    btn.remove();
+    deferredInstallPrompt.prompt();
+    await deferredInstallPrompt.userChoice;
+    deferredInstallPrompt = null;
+  };
+  document.body.appendChild(btn);
+});
+window.addEventListener('appinstalled', () => {
+  const btn = document.getElementById('install-app-btn');
+  if (btn) btn.remove();
+});

@@ -97,3 +97,79 @@ In Coolify:
 - DB file: `$DATA_DIR/db.json` — to back up, just copy this file.
 - For a fresh start, stop the server and delete `db.json`; a new seed is created on
   the next start (with that day's dates).
+
+## WhatsApp Parent System + Roles (2026-12-26 extension)
+
+Parents use **WhatsApp only** (no parent app). Flow: parent sends
+`REGISTER <student code>` (e.g. `REGISTER STU-001`, code shown in Students list/profile)
+→ 6-digit OTP (10 min, hashed) → office approval → verified. Office-added guardians
+auto-approve after OTP. Unverified/restricted numbers get **no student data**.
+One number can link siblings: `MENU` lists children, reply a number or `SWITCH 2`.
+Pull commands (English/Hindi/Hinglish, voice-note transcript text works the same):
+`HOMEWORK`, `ATTENDANCE`, `FEES` (with UPI pay link if UPI ID set in Settings),
+`REPORT`, `REMARK`, `NOTICES`, `MENU`, `STOP`/`START` (STOP respected for all
+except OTP). Push alerts: absent/late (critical), fee receipt (critical), homework,
+marks, remark, notice/broadcast, report-card ready; fee-due T-3/due/overdue-weekly,
+exam reminders and weekly Red-zone risk alerts via the reminders job
+(`POST /api/jobs/run`, also every 6 hours). Quiet hours 20:00–08:00 IST and a
+per-parent daily cap apply to non-critical messages; critical bypass both.
+
+### Webhook
+
+- `POST /api/whatsapp/inbound` — generic `{ "from": "919876543210", "text": "FEES" }`
+  or Evolution-style `{ "data": { "key": { "remoteJid": "919876543210@s.whatsapp.net" },
+  "message": { "conversation": "FEES" } } }` (audio transcript fields also read).
+  Returns `{ reply, guardianStatus, activeStudentId }`; reply is also queued.
+- `GET /api/whatsapp/inbound?hub.challenge=...` — verify stub.
+- `POST /api/whatsapp/status` — `{ "id": "<notification id>", "status": "delivered" }`.
+- Optional `WHATSAPP_WEBHOOK_SECRET` env: send as `x-webhook-secret` header or `?secret=`.
+
+### Extra demo logins
+
+| Role | Email | Password |
+|------|-------|----------|
+| Office / Accountant | office@khansirai.cloud | `office123` |
+| Super Admin | super@khansirai.cloud | `super123` |
+
+Office: fees + students + guardians + approvals + import only (marks/attendance/
+settings blocked on API). Super Admin: schools registry, plans (Basic/Pro/AI-Max),
+feature flags (`cctvAttendance`, `aiCoach`, `doubtSolver`, `broadcast` — flags really
+gate broadcast/AI), usage caps, billing status/grace, invoices, seed demo school,
+delete school with typed confirmation (export CSV first). New school = record +
+subdomain name; DNS/WhatsApp instance is **pending setup**, not auto-provisioned.
+
+### More features
+
+- **Teacher Quick** (mobile-first): all Present default, tap Absent/Late, sticky
+  submit → parent alerts queued immediately; homework post, voice-to-remark
+  (browser speech recognition + rule-based polish), marks entry + class analysis
+  (average/topper/weak chapters). Teachers are restricted to their own class.
+  Optional GPS geofence (Settings: lat/lng/radius) verified on the server.
+- **Risk Radar** (rule-based, labelled): attendance + marks + overdue fees →
+  Red/Yellow/Green with reasons; Genie answers "risk students".
+- **Notification engine**: dedupe keys, EN/HI templates, quiet hours, daily cap,
+  retry (max 3), delivery report + retry-failed. Without WhatsApp API env,
+  status stays `Queued (API not connected)` — delivery is never faked.
+- **CSV import** (students + up to 2 guardians): preview valid/duplicate/invalid,
+  confirm merges duplicates, OTP queued for new guardians. **CSV export**:
+  students/fees/notifications. **Audit log** + **usage meter** (80%/100% warnings).
+- **AI modules** (plan/flag gated, rule-based — no external LLM): Study Coach
+  7-day plan + 10 practice questions from weak chapters, Doubt Solver Hinglish
+  steps with exam-cheating guardrail, parent weekly summary.
+
+### Extra env vars
+
+| Var | Purpose |
+|-----|---------|
+| `WHATSAPP_WEBHOOK_SECRET` | Optional shared secret for inbound/status webhooks |
+| `SMS_API_URL` / `SMS_API_KEY` | SMS fallback gateway (else SMS stays queued, honest) |
+| `RAZORPAY_KEY_SECRET` | Razorpay secret (Key ID in Settings; never in chat/DB) |
+| `PUBLIC_URL` | Base URL for report-card links (default smartschool domain) |
+
+### Honest limits
+
+WhatsApp sending needs a real WhatsApp API connection (unofficial tools like
+Evolution/OpenWA: **spare number only**, ban risk, opt-in only). Razorpay, SMS,
+CCTV/face attendance and bus GPS are **not connected** until configured — the
+Add-ons page shows the real status. AI features are rule-based over school data,
+not an LLM. JSON DB suits a single instance / small school.

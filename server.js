@@ -48,7 +48,7 @@ function seed() {
     const [cn, sec] = classes[i % classes.length];
     const ln = lastNames[i % lastNames.length];
     return {
-      id: 'stu_' + (i + 1), admissionNo: 'KS2026' + String(1001 + i), name: fn + ' ' + ln,
+      id: 'stu_' + (i + 1), admissionNo: 'KS2026' + String(1001 + i), studentCode: 'STU-' + String(i + 1).padStart(3, '0'), name: fn + ' ' + ln,
       className: cn, section: sec, roll: String(Math.floor(i / classes.length) + 1),
       dob: `${2016 - Number(cn) + 5}-0${(i % 9) + 1}-1${i % 9}`, gender: i % 2 ? 'Female' : 'Male',
       parentName: (i % 2 ? 'Mrs. ' : 'Mr. ') + ln, parentPhone: '98' + String(10000000 + i * 137).slice(0, 8),
@@ -76,6 +76,7 @@ function seed() {
     { id:'fh_3', name:'Exam Fee', amount:800, frequency:'Term' },
     { id:'fh_4', name:'Transport Fee', amount:1200, frequency:'Monthly' },
     { id:'fh_5', name:'Computer / AI Lab Fee', amount:600, frequency:'Monthly' },
+    { id:'fh_6', name:'Bus Fee', amount:1200, frequency:'Monthly' },
   ];
   const feeDues = students.map((s, i) => {
     const amount = 2500 + Number(s.className) * 150 + (s.transportRouteId ? 1200 : 0) + 600;
@@ -130,7 +131,7 @@ function seed() {
   const marks = [];
   students.filter(s => s.className === '10').forEach((s, i) => {
     subjects.slice(0, 5).forEach((sub, j) => marks.push({ id: uid('mrk'), examId:'ex_0', examName:'Unit Test 1',
-      studentId:s.id, subject:sub, marks: 28 + ((i * 7 + j * 5) % 21), maxMarks:50 }));
+      studentId:s.id, subject:sub, chapter: ({Mathematics:'Quadratic Equations',Science:'Light',English:'Grammar',Hindi:'Path 7','Social Science':'History',Computer:'AI Basics'})[sub] || 'General', marks: 28 + ((i * 7 + j * 5) % 21), maxMarks:50 }));
   });
   const homework = [
     { id:'hw_1', className:'10', section:'A', subject:'Mathematics', title:'Chapter 5 — Quadratic Equations, Q1–10', description:'Solve in your notebook', dueDate: todayStr(1), date:t, teacher:'Fatima Noor' },
@@ -169,17 +170,41 @@ function seed() {
   const adminPw = process.env.ADMIN_PASSWORD || 'admin123';
   const users = [
     mkUser('Danish Khan', 'admin@khansirai.cloud', 'admin', adminPw),
-    mkUser('Fatima Noor', 'teacher@khansirai.cloud', 'teacher', 'teacher123', { linkedStaffId:'stf_2' }),
+    mkUser('Fatima Noor', 'teacher@khansirai.cloud', 'teacher', 'teacher123', { linkedStaffId:'stf_2', className:'10', section:'A' }),
     mkUser(students[1].parentName, 'parent@khansirai.cloud', 'parent', 'parent123', { linkedStudentId: students[1].id }),
     mkUser(students[1].name, 'student@khansirai.cloud', 'student', 'student123', { linkedStudentId: students[1].id }),
+    mkUser('Kavita Rani (Office)', 'office@khansirai.cloud', 'office', 'office123', { linkedStaffId:'stf_8' }),
+    mkUser('Danish Khan (Super Admin)', 'super@khansirai.cloud', 'super', 'super123'),
+  ];
+  const norm = (ph) => '+91' + String(ph).replace(/\D/g, '').slice(-10);
+  const guardians = [
+    { id:'grd_1', name:students[1].parentName, phone:norm(students[1].parentPhone), studentIds:[students[1].id, students[7].id],
+      primaryStudentId:students[1].id, activeStudentId:students[1].id, status:'verified', optOut:false, language:'en', createdVia:'office', createdAt:t },
+    { id:'grd_2', name:students[2].parentName, phone:norm(students[2].parentPhone), studentIds:[students[2].id],
+      primaryStudentId:students[2].id, activeStudentId:students[2].id, status:'pending-approval', optOut:false, language:'hi', createdVia:'self', createdAt:t },
+    { id:'grd_3', name:students[3].parentName, phone:norm(students[3].parentPhone), studentIds:[students[3].id],
+      primaryStudentId:students[3].id, activeStudentId:students[3].id, status:'verified', optOut:false, language:'en', createdVia:'office', createdAt:t },
+  ];
+  const remarks = [
+    { id:'rmk_1', studentId:students[1].id, teacher:'Fatima Noor', text:'Good progress in Mathematics. Keep practising word problems daily.', date:t, published:true },
+    { id:'rmk_2', studentId:students[7].id, teacher:'Rajesh Kumar', text:'Science diagrams are neat. Revise the Light chapter once more.', date:todayStr(-1), published:true },
+  ];
+  const schools = [
+    { id:'school_1', name:"Khan Sir's AI Academy", slug:'smartschool', subdomain:'smartschool.khansirai.cloud', plan:'AI-Max',
+      featureFlags:{ cctvAttendance:false, aiCoach:true, doubtSolver:true, broadcast:true },
+      usageCaps:{ students:500, notificationsMonthly:5000 },
+      billing:{ perStudentRate:50, graceDays:7, status:'active' }, whatsappInstance:'pending setup', invoices:[], createdAt:t },
   ];
   return {
-    settings: { schoolName:"Khan Sir's AI Academy", tagline:'School ERP — AI Powered', theme:'#f5b301', academicYear:'2026-27', logoText:'KS' },
+    settings: { schoolName:"Khan Sir's AI Academy", tagline:'School ERP — AI Powered', theme:'#f5b301', academicYear:'2026-27', logoText:'KS',
+      upiId:'', customDomain:'', geofenceEnabled:false, schoolLat:'', schoolLng:'', geofenceRadius:300,
+      quietStart:20, quietEnd:8, dailyCap:5, smsFallbackEnabled:false, razorpayKeyId:'',
+      planLimitStudents:500, notificationCapMonthly:5000, currentSchoolId:'school_1' },
     users, students, staff, enquiries, feeHeads, feeDues, payments, expenses, attendance,
     timetable, exams, marks, homework, onlineClasses, routes, books, issues, notices,
     messages: [{ id:'msg_1', channel:'WhatsApp', template:'Fee Reminder', recipientGroup:'Parents — Pending Fees',
       body:'Dear Parent, this month\'s fee is pending. Please pay at the earliest. — Khan Sir\'s AI Academy', date:t, status:'Queued (API not connected)' }],
-    payroll, receiptSeq: rcpt
+    payroll, receiptSeq: rcpt, guardians, remarks, notifications: [], auditLog: [], schools
   };
 }
 
@@ -213,10 +238,11 @@ function loadDb() {
     try {
       db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
       if (translateSeedText(db)) saveDb();
+      ensureDb();
       return;
     } catch (e) { console.error('db parse error, reseeding', e.message); }
   }
-  db = seed(); saveDb();
+  db = seed(); saveDb(); ensureDb();
 }
 function saveDb() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -224,25 +250,586 @@ function saveDb() {
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
   fs.renameSync(tmp, DB_FILE);
 }
+
+// ---------- extension: guardians, notifications, risk, jobs, AI (rule-based) ----------
+const nowIso = () => new Date().toISOString();
+function istHour(date = new Date()) {
+  return Number(new Intl.DateTimeFormat('en-GB', { timeZone:'Asia/Kolkata', hour:'2-digit', hour12:false }).format(date)) % 24;
+}
+function normalizePhone(ph) {
+  const d = String(ph || '').replace(/\D/g, '');
+  if (!d) return '';
+  return '+91' + d.slice(-10);
+}
+function validPhone(ph) { return /^\+91[6-9]\d{9}$/.test(normalizePhone(ph)); }
+function audit(actor, action, detail) {
+  if (!Array.isArray(db.auditLog)) db.auditLog = [];
+  db.auditLog.unshift({ id: uid('aud'), at: nowIso(), date: todayStr(0),
+    actor: actor ? (actor.name + ' (' + actor.role + ')') : 'system', action, detail: String(detail || '') });
+  if (db.auditLog.length > 2000) db.auditLog.length = 2000;
+}
+function mkDemoUser(name, email, role, pw, extra = {}) {
+  const { salt, hash } = hashPassword(pw);
+  return { id: uid('usr'), name, email, role, salt, passwordHash: hash, ...extra };
+}
+function ensureDb() {
+  let changed = false;
+  const set = (obj, k, v) => { if (obj[k] === undefined) { obj[k] = v; changed = true; } };
+  db.settings = db.settings || {};
+  const defaults = { upiId:'', customDomain:'', geofenceEnabled:false, schoolLat:'', schoolLng:'', geofenceRadius:300,
+    quietStart:20, quietEnd:8, dailyCap:5, smsFallbackEnabled:false, razorpayKeyId:'',
+    planLimitStudents:500, notificationCapMonthly:5000, currentSchoolId:'school_1' };
+  Object.entries(defaults).forEach(([k, v]) => set(db.settings, k, v));
+  ['guardians','remarks','notifications','auditLog','schools'].forEach(k => { if (!Array.isArray(db[k])) { db[k] = []; changed = true; } });
+  (db.students || []).forEach((s, i) => set(s, 'studentCode', 'STU-' + String(i + 1).padStart(3, '0')));
+  const chapterBySubject = { Mathematics:'Quadratic Equations', Science:'Light', English:'Grammar', Hindi:'Path 7', 'Social Science':'History', Computer:'AI Basics' };
+  (db.marks || []).forEach(m => set(m, 'chapter', chapterBySubject[m.subject] || 'General'));
+  (db.enquiries || []).forEach(e => { set(e, 'stage', e.status || 'New'); set(e, 'source', 'Walk-in'); });
+  if (!(db.feeHeads || []).some(h => /bus/i.test(h.name))) {
+    db.feeHeads.push({ id:'fh_6', name:'Bus Fee', amount:1200, frequency:'Monthly' }); changed = true;
+  }
+  const addUser = (email, make) => { if (!db.users.some(u => u.email === email)) { db.users.push(make()); changed = true; } };
+  addUser('office@khansirai.cloud', () => mkDemoUser('Kavita Rani (Office)', 'office@khansirai.cloud', 'office', 'office123'));
+  addUser('super@khansirai.cloud', () => mkDemoUser('Danish Khan (Super Admin)', 'super@khansirai.cloud', 'super', 'super123'));
+  const teacher = db.users.find(u => u.email === 'teacher@khansirai.cloud');
+  if (teacher) { set(teacher, 'className', '10'); set(teacher, 'section', 'A'); }
+  if (!db.schools.length) {
+    db.schools.push({ id:'school_1', name: db.settings.schoolName || "Khan Sir's AI Academy", slug:'smartschool',
+      subdomain:'smartschool.khansirai.cloud', plan:'AI-Max',
+      featureFlags:{ cctvAttendance:false, aiCoach:true, doubtSolver:true, broadcast:true },
+      usageCaps:{ students:500, notificationsMonthly:5000 },
+      billing:{ perStudentRate:50, graceDays:7, status:'active' }, whatsappInstance:'pending setup', invoices:[], createdAt: todayStr(0) });
+    changed = true;
+  }
+  if (!db.guardians.length && db.students.length > 7) {
+    const s1 = db.students[1], s2 = db.students[7], s3 = db.students[2];
+    db.guardians.push(
+      { id:'grd_1', name:s1.parentName, phone:normalizePhone(s1.parentPhone), studentIds:[s1.id, s2.id],
+        primaryStudentId:s1.id, activeStudentId:s1.id, status:'verified', optOut:false, language:'en', createdVia:'office', createdAt:todayStr(0) },
+      { id:'grd_2', name:s3.parentName, phone:normalizePhone(s3.parentPhone), studentIds:[s3.id],
+        primaryStudentId:s3.id, activeStudentId:s3.id, status:'pending-approval', optOut:false, language:'hi', createdVia:'self', createdAt:todayStr(0) });
+    changed = true;
+  }
+  if (changed) saveDb();
+}
+function currentSchool() {
+  return (db.schools || []).find(s => s.id === db.settings.currentSchoolId) || (db.schools || [])[0] || null;
+}
+function featureFlag(name) {
+  const sch = currentSchool();
+  return !sch || !sch.featureFlags || sch.featureFlags[name] !== false;
+}
+function studentByCode(code) {
+  const c = String(code || '').trim().toUpperCase();
+  return db.students.find(s => (s.studentCode || '').toUpperCase() === c || (s.admissionNo || '').toUpperCase() === c || s.id.toUpperCase() === c);
+}
+function attendancePct(studentId) {
+  const rows = db.attendance.filter(a => a.type === 'student' && a.personId === studentId);
+  if (!rows.length) return { pct: null, total: 0, present: 0, absent: 0, late: 0, last: null };
+  const sorted = [...rows].sort((a, b) => b.date.localeCompare(a.date));
+  return { pct: Math.round(rows.filter(a => a.status !== 'Absent').length / rows.length * 100),
+    total: rows.length, present: rows.filter(a => a.status === 'Present').length,
+    absent: rows.filter(a => a.status === 'Absent').length, late: rows.filter(a => a.status === 'Late').length,
+    last: sorted[0] };
+}
+function marksSummary(studentId) {
+  const rows = db.marks.filter(m => m.studentId === studentId);
+  if (!rows.length) return { avg: null, rows, weak: [] };
+  const avg = Math.round(rows.reduce((a, m) => a + m.marks / m.maxMarks * 100, 0) / rows.length);
+  const weak = rows.filter(m => m.marks / m.maxMarks < 0.6)
+    .sort((a, b) => a.marks / a.maxMarks - b.marks / b.maxMarks)
+    .map(m => ({ subject: m.subject, chapter: m.chapter || 'General', pct: Math.round(m.marks / m.maxMarks * 100) }));
+  return { avg, rows, weak };
+}
+function feeForStudent(studentId) {
+  const dues = db.feeDues.filter(d => d.studentId === studentId);
+  const total = dues.reduce((a, d) => a + d.amount + (d.penalty || 0), 0);
+  const paid = dues.reduce((a, d) => a + (d.paidAmount || 0), 0);
+  const open = dues.filter(d => d.status !== 'Paid').sort((a, b) => a.dueDate.localeCompare(b.dueDate))[0];
+  return { dues, total, paid, balance: Math.max(0, total - paid), dueDate: open ? open.dueDate : null, open };
+}
+function upiLink(student, amount) {
+  const upi = db.settings.upiId;
+  if (!upi || !(amount > 0)) return '';
+  return 'upi://pay?pa=' + encodeURIComponent(upi) + '&pn=' + encodeURIComponent(db.settings.schoolName) +
+    '&am=' + amount + '&cu=INR&tn=' + encodeURIComponent('Fees ' + student.name + ' ' + (student.studentCode || ''));
+}
+function riskFor(student) {
+  const att = attendancePct(student.id), mk = marksSummary(student.id), fee = feeForStudent(student.id);
+  let score = 0; const reasons = [];
+  if (att.pct !== null && att.pct < 75) { score += 40; reasons.push('Attendance ' + att.pct + '% (below 75%)'); }
+  else if (att.pct !== null && att.pct < 85) { score += 20; reasons.push('Attendance ' + att.pct + '% (below 85%)'); }
+  if (mk.avg !== null && mk.avg < 40) { score += 40; reasons.push('Marks average ' + mk.avg + '% (below 40%)'); }
+  else if (mk.avg !== null && mk.avg < 60) { score += 20; reasons.push('Marks average ' + mk.avg + '% (below 60%)'); }
+  if (fee.balance > 0 && fee.dueDate && fee.dueDate < todayStr(0)) { score += 20; reasons.push('Fees overdue ' + money(fee.balance) + ' since ' + fee.dueDate); }
+  score = Math.min(100, score);
+  const zone = (score >= 60 || (att.pct !== null && att.pct < 70) || (mk.avg !== null && mk.avg < 35)) ? 'Red'
+    : score >= 30 ? 'Yellow' : 'Green';
+  if (!reasons.length) reasons.push('Attendance, marks and fees are on track');
+  return { studentId: student.id, name: student.name, className: student.className, section: student.section,
+    studentCode: student.studentCode, attendancePct: att.pct, marksAvg: mk.avg, feeBalance: fee.balance,
+    weak: mk.weak, score, zone, reasons };
+}
+function riskRadar() {
+  const list = db.students.map(riskFor).sort((a, b) => b.score - a.score);
+  return { list, counts: { Red: list.filter(r => r.zone === 'Red').length,
+    Yellow: list.filter(r => r.zone === 'Yellow').length, Green: list.filter(r => r.zone === 'Green').length } };
+}
+
+// ---------- notification engine ----------
+const TEMPLATES = {
+  otp:        { en:'{school}: Your OTP is {otp}. Valid for 10 minutes. Do not share it.', hi:'{school}: Aapka OTP {otp} hai. 10 minute ke liye valid hai. Kisi ke saath share na karein.' },
+  absent:     { en:'{school}: {student} (Class {class}) is ABSENT today ({date}). Please contact the school office if needed.', hi:'{school}: {student} (Class {class}) aaj ABSENT hai ({date}). Zarurat ho to school office se sampark karein.' },
+  late:       { en:'{school}: {student} (Class {class}) reached school LATE today ({date}).', hi:'{school}: {student} (Class {class}) aaj school LATE pahuncha ({date}).' },
+  'fee-due':  { en:'{school}: Fees of {student} — balance {balance}, due date {dueDate}. {pay}', hi:'{school}: {student} ki fees — balance {balance}, due date {dueDate}. {pay}' },
+  receipt:    { en:'{school}: Fee received for {student}: {amount}. Receipt {receipt}. Thank you!', hi:'{school}: {student} ki fees mil gayi: {amount}. Receipt {receipt}. Dhanyavaad!' },
+  homework:   { en:'{school}: Homework for Class {class} {subject}: {title}. Due {dueDate}.', hi:'{school}: Class {class} {subject} homework: {title}. Due {dueDate}.' },
+  marks:      { en:'{school}: Marks published for {student}: {detail}.', hi:'{school}: {student} ke marks aa gaye: {detail}.' },
+  remark:     { en:'{school}: Teacher remark for {student}: {text}', hi:'{school}: {student} ke liye teacher remark: {text}' },
+  notice:     { en:'{school}: {title} — {body}', hi:'{school}: {title} — {body}' },
+  risk:       { en:'{school}: Weekly update — {student} needs attention ({zone} zone): {reasons}. Please meet the class teacher.', hi:'{school}: Weekly update — {student} par dhyan dein ({zone} zone): {reasons}. Class teacher se milein.' },
+  reportcard: { en:'{school}: Report card of {student} ({exam}) is ready: {link}', hi:'{school}: {student} ka report card ({exam}) ready hai: {link}' },
+  exam:       { en:'{school}: Reminder — {exam} for Class {class} {subject} on {date}.', hi:'{school}: Reminder — Class {class} {subject} ka {exam} {date} ko hai.' },
+  'bus-arrival': { en:'{school}: Bus {bus} for {student} is arriving in about {minutes} minutes. (GPS add-on)', hi:'{school}: {student} ki bus {bus} lagbhag {minutes} minute me aa rahi hai. (GPS add-on)' },
+  reply:      { en:'{body}', hi:'{body}' },
+};
+function renderTemplate(template, lang, vars) {
+  const t = TEMPLATES[template] || TEMPLATES.reply;
+  let body = t[lang] || t.en;
+  const all = { school: db.settings.schoolName, ...vars };
+  Object.entries(all).forEach(([k, v]) => { body = body.split('{' + k + '}').join(String(v ?? '')); });
+  return body.replace(/\{[a-zA-Z]+\}/g, '').replace(/\s+/g, ' ').trim();
+}
+function inQuietHours() {
+  const h = istHour(), start = Number(db.settings.quietStart ?? 20), end = Number(db.settings.quietEnd ?? 8);
+  return start > end ? (h >= start || h < end) : (h >= start && h < end);
+}
+function nextMorningIso() {
+  const d = new Date(Date.now() + 12 * 3600000);
+  return d.toISOString();
+}
+function displayStatus(n) {
+  if (n.status === 'queued') {
+    if (n.channel === 'sms' && !process.env.SMS_API_URL) return 'Queued (SMS API not connected)';
+    if (n.channel === 'whatsapp' && !(process.env.WHATSAPP_API_URL && process.env.WHATSAPP_API_KEY)) return 'Queued (API not connected)';
+    return 'Queued';
+  }
+  return n.status;
+}
+function publicNotification(n) { return { ...n, displayStatus: displayStatus(n) }; }
+function queueNotification(opts) {
+  const { guardian, template, vars = {}, critical = false, dedupeKey, studentId = '', channel = 'whatsapp' } = opts;
+  const phone = normalizePhone(opts.phone || (guardian && guardian.phone));
+  if (!phone) return { notification: null, skipped: 'no-phone' };
+  const key = dedupeKey || uid('dk');
+  const existing = db.notifications.find(n => n.dedupeKey === key);
+  if (existing) return { notification: existing, deduped: true };
+  const lang = (guardian && guardian.language) || opts.lang || 'en';
+  const body = opts.body || renderTemplate(template, lang, vars);
+  const n = { id: uid('ntf'), dedupeKey: key, to: phone, guardianId: guardian ? guardian.id : '',
+    studentId, template, lang, body, channel, critical: !!critical, status: 'queued',
+    attempts: 0, scheduledFor: '', createdAt: nowIso(), date: todayStr(0), sentAt: '', error: '' };
+  if (guardian && guardian.optOut && template !== 'otp') {
+    n.status = 'opted-out'; n.error = 'Guardian sent STOP';
+  } else if (!critical && inQuietHours()) {
+    n.status = 'queued-quiet-hours'; n.scheduledFor = nextMorningIso();
+  } else if (!critical) {
+    const cap = Number(db.settings.dailyCap ?? 5);
+    const todayCount = db.notifications.filter(x => x.to === phone && x.date === todayStr(0) && !x.critical &&
+      ['queued','queued-quiet-hours','sent','delivered'].includes(x.status)).length;
+    if (todayCount >= cap) { n.status = 'queued-quiet-hours'; n.scheduledFor = nextMorningIso(); n.error = 'Daily cap reached, scheduled for tomorrow'; }
+  }
+  db.notifications.unshift(n);
+  if (n.status === 'queued') processNotification(n).catch(() => {});
+  return { notification: n, deduped: false };
+}
+async function processNotification(n) {
+  const isSms = n.channel === 'sms';
+  const url = isSms ? process.env.SMS_API_URL : process.env.WHATSAPP_API_URL;
+  const key = isSms ? process.env.SMS_API_KEY : process.env.WHATSAPP_API_KEY;
+  if (!url || (!isSms && !key)) return n; // stays queued, honest
+  if (n.attempts >= 3) { n.status = 'failed'; n.error = 'Max retries reached'; saveDb(); return n; }
+  n.attempts++;
+  try {
+    const r = await fetch(url, { method:'POST',
+      headers:{ 'Content-Type':'application/json', ...(key ? { Authorization:'Bearer ' + key } : {}) },
+      body: JSON.stringify({ to: n.to, body: n.body, template: n.template, id: n.id }) });
+    if (r.ok) { n.status = 'sent'; n.sentAt = nowIso(); n.error = ''; }
+    else { n.status = n.attempts >= 3 ? 'failed' : 'queued'; n.error = 'API error ' + r.status; }
+  } catch (e) { n.status = n.attempts >= 3 ? 'failed' : 'queued'; n.error = 'API unreachable'; }
+  saveDb();
+  return n;
+}
+async function processQueue() {
+  const due = db.notifications.filter(n => n.status === 'queued' ||
+    (n.status === 'queued-quiet-hours' && !inQuietHours()));
+  for (const n of due.slice(0, 50)) { if (n.status === 'queued-quiet-hours') n.status = 'queued'; await processNotification(n); }
+  return due.length;
+}
+function verifiedGuardiansFor(studentId) {
+  return db.guardians.filter(g => g.status === 'verified' && g.studentIds.includes(studentId));
+}
+function notifyStudentGuardians(student, template, vars, opts = {}) {
+  let queued = 0, deduped = 0;
+  verifiedGuardiansFor(student.id).forEach(g => {
+    const r = queueNotification({ guardian: g, template, studentId: student.id,
+      vars: { student: student.name, class: student.className + '-' + student.section, date: todayStr(0), ...vars },
+      critical: !!opts.critical, channel: opts.channel,
+      dedupeKey: opts.dedupePrefix ? opts.dedupePrefix + ':' + g.id : undefined });
+    if (r.notification && !r.deduped) queued++; else if (r.deduped) deduped++;
+  });
+  return { queued, deduped };
+}
+function notifyClassGuardians(className, section, template, vars, opts = {}) {
+  let queued = 0, deduped = 0;
+  db.students.filter(s => s.className === String(className) && (!section || s.section === section)).forEach(s => {
+    const r = notifyStudentGuardians(s, template, vars, opts);
+    queued += r.queued; deduped += r.deduped;
+  });
+  return { queued, deduped };
+}
+function issueOtp(guardian) {
+  const code = String(crypto.randomInt(100000, 1000000));
+  guardian.otpHash = crypto.createHash('sha256').update(guardian.phone + ':' + code).digest('hex');
+  guardian.otpExpiry = Date.now() + 10 * 60000;
+  guardian.otpAttempts = 0;
+  guardian.status = 'pending-otp';
+  queueNotification({ guardian, template:'otp', vars:{ otp: code }, critical:true,
+    dedupeKey: 'otp:' + guardian.id + ':' + Date.now() });
+  return code;
+}
+
+// ---------- WhatsApp parent commands ----------
+function childMenu(guardian) {
+  const kids = guardian.studentIds.map(id => db.students.find(s => s.id === id)).filter(Boolean);
+  return kids.map((s, i) => `${i + 1}. ${s.name} (Class ${s.className}-${s.section})`).join('\n');
+}
+function activeChild(guardian) {
+  return db.students.find(s => s.id === guardian.activeStudentId) ||
+    db.students.find(s => s.id === guardian.studentIds[0]) || null;
+}
+function pullReply(guardian, cmd) {
+  const s = activeChild(guardian);
+  if (!s) return 'No child is linked to your number. Please contact the school office.';
+  const head = s.name + ' (Class ' + s.className + '-' + s.section + '): ';
+  if (cmd === 'homework') {
+    const hw = db.homework.filter(h => h.className === s.className && h.section === s.section)
+      .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
+    return head + (hw.length ? 'Homework:\n' + hw.map(h => `- ${h.subject}: ${h.title} (due ${h.dueDate})`).join('\n') : 'No homework assigned.');
+  }
+  if (cmd === 'attendance') {
+    const a = attendancePct(s.id);
+    return head + `Attendance ${a.pct === null ? 'not recorded yet' : a.pct + '%'} (${a.present} present, ${a.absent} absent, ${a.late} late of ${a.total} days).` +
+      (a.last ? ` Last day (${a.last.date}): ${a.last.status}.` : '');
+  }
+  if (cmd === 'fees') {
+    const f = feeForStudent(s.id), link = upiLink(s, f.balance);
+    return head + `Fees total ${money(f.total)}, paid ${money(f.paid)}, balance ${money(f.balance)}` +
+      (f.dueDate ? `, due date ${f.dueDate}` : '') + '.' + (link ? `\nPay on UPI: ${link}` : '');
+  }
+  if (cmd === 'report') {
+    const mk = marksSummary(s.id), risk = riskFor(s);
+    return head + (mk.avg === null ? 'Marks not published yet.' :
+      `Marks average ${mk.avg}%. Weak: ${mk.weak.length ? mk.weak.map(w => w.subject + ' (' + w.chapter + ', ' + w.pct + '%)').join(', ') : 'none'}.`) +
+      ` Risk zone: ${risk.zone}.`;
+  }
+  if (cmd === 'remark') {
+    const r = db.remarks.filter(x => x.studentId === s.id && x.published !== false)
+      .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+    return head + (r ? `Latest teacher remark (${r.date}, ${r.teacher}): ${r.text}` : 'No teacher remark yet.');
+  }
+  if (cmd === 'notices') {
+    const notices = [...db.notices].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+    const exams = db.exams.filter(e => e.className === s.className && e.date >= todayStr(0))
+      .sort((a, b) => a.date.localeCompare(b.date)).slice(0, 3);
+    return head + '\nNotices:\n' + (notices.map(n => `- ${n.title}: ${n.body}`).join('\n') || '- none') +
+      '\nUpcoming exams:\n' + (exams.map(e => `- ${e.name} ${e.subject} on ${e.date}`).join('\n') || '- none scheduled');
+  }
+  return head + 'Send HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES or MENU.';
+}
+function detectCommand(text) {
+  const t = ' ' + String(text || '').toLowerCase().trim() + ' ';
+  const has = (...w) => w.some(x => t.includes(x));
+  if (has(' homework', 'ghar ka kaam', 'home work')) return 'homework';
+  if (has(' attendance', 'hazri', 'present', 'absent', 'chhutti')) return 'attendance';
+  if (has(' fees', ' fee ', 'balance', 'baki', 'payment', 'pay ')) return 'fees';
+  if (has(' report', 'marks', 'result', 'number')) return 'report';
+  if (has(' remark', 'teacher ne', 'comment')) return 'remark';
+  if (has(' notice', 'holiday', 'exam date', 'exam kab', 'ptm', 'suchna')) return 'notices';
+  return null;
+}
+function handleWhatsAppInbound(fromRaw, textRaw) {
+  const phone = normalizePhone(fromRaw);
+  const text = String(textRaw || '').trim();
+  const upper = text.toUpperCase();
+  let guardian = db.guardians.find(g => g.phone === phone);
+  const instructions = `Welcome to ${db.settings.schoolName}. To register as a parent, send: REGISTER <student code> (example: REGISTER STU-001). The student code is on the ID card / fee receipt.`;
+  let reply;
+  const regMatch = upper.match(/^REGISTER\s+([A-Z0-9-]+)/);
+  if (regMatch) {
+    const student = studentByCode(regMatch[1]);
+    if (!student) reply = 'Student code not found. Please check the code on the ID card and try again, e.g. REGISTER STU-001.';
+    else if (guardian && guardian.status === 'restricted') reply = 'This number is restricted by the school office. Please contact the office.';
+    else {
+      if (!guardian) {
+        guardian = { id: uid('grd'), name: student.parentName || 'Parent', phone, studentIds: [student.id],
+          primaryStudentId: student.id, activeStudentId: student.id, status: 'pending-otp',
+          optOut: false, language: 'en', createdVia: 'self', createdAt: todayStr(0) };
+        db.guardians.unshift(guardian);
+      } else if (!guardian.studentIds.includes(student.id)) guardian.studentIds.push(student.id);
+      if (guardian.status === 'verified') reply = `${student.name} is linked to your number.\nYour children:\n${childMenu(guardian)}\nSend MENU for options.`;
+      else { issueOtp(guardian); reply = `OTP sent on WhatsApp for ${student.name}. Please reply with the 6-digit OTP to verify your number.`; }
+      audit(null, 'guardian-register', phone + ' -> ' + student.studentCode);
+    }
+  } else if (/^\d{6}$/.test(text) && guardian && guardian.status === 'pending-otp') {
+    const hash = crypto.createHash('sha256').update(phone + ':' + text).digest('hex');
+    if (Date.now() > (guardian.otpExpiry || 0)) reply = 'OTP expired. Send REGISTER <student code> again to get a new OTP.';
+    else if (hash !== guardian.otpHash) { guardian.otpAttempts = (guardian.otpAttempts || 0) + 1; reply = 'Wrong OTP. Please check and reply again.'; }
+    else {
+      guardian.otpHash = ''; guardian.verifiedAt = nowIso();
+      if (guardian.createdVia === 'office') {
+        guardian.status = 'verified';
+        reply = `Number verified. Welcome!\nYour children:\n${childMenu(guardian)}\nSend HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES or MENU.`;
+      } else {
+        guardian.status = 'pending-approval';
+        reply = 'OTP verified. Your registration is sent to the school office for approval. You will get a message once approved.';
+      }
+      audit(null, 'guardian-otp-verified', phone + ' status=' + guardian.status);
+    }
+  } else if (upper === 'STOP' && guardian) {
+    guardian.optOut = true;
+    reply = 'You have opted out of school WhatsApp messages. Send START to opt in again. (OTP messages will still be sent.)';
+  } else if (upper === 'START' && guardian) {
+    guardian.optOut = false;
+    reply = 'You have opted in to school WhatsApp messages.';
+  } else if (!guardian || guardian.status !== 'verified') {
+    if (guardian && guardian.status === 'pending-approval') reply = 'Your registration is pending school office approval. No student details can be shared before approval.';
+    else if (guardian && guardian.status === 'pending-otp') reply = 'Please reply with the 6-digit OTP sent to you, or send REGISTER <student code> again.';
+    else if (guardian && guardian.status === 'restricted') reply = 'This number is restricted by the school office. Please contact the office.';
+    else reply = instructions;
+  } else if (upper === 'MENU' || upper === 'CHILDREN' || upper === 'HELP' || upper === 'HI' || upper === 'HELLO') {
+    const s = activeChild(guardian);
+    reply = `Your children:\n${childMenu(guardian)}\nActive: ${s ? s.name : '-'}. Reply with a number or SWITCH 2 to change child.\nSend HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES. Send STOP to opt out.`;
+  } else if (/^(SWITCH\s*)?[1-9]$/.test(upper)) {
+    const idx = Number(upper.replace(/\D/g, '')) - 1;
+    const kids = guardian.studentIds.map(id => db.students.find(s => s.id === id)).filter(Boolean);
+    if (kids[idx]) { guardian.activeStudentId = kids[idx].id; reply = `Active child: ${kids[idx].name} (Class ${kids[idx].className}-${kids[idx].section}). Send HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK or NOTICES.`; }
+    else reply = 'Invalid choice.\nYour children:\n' + childMenu(guardian);
+  } else {
+    const cmd = detectCommand(text);
+    reply = cmd ? pullReply(guardian, cmd)
+      : 'I did not understand. Send HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES or MENU.';
+    audit(null, 'guardian-whatsapp-command', phone + ' cmd=' + (cmd || 'unknown') + ' child=' + (activeChild(guardian) || {}).name);
+  }
+  const s = guardian ? activeChild(guardian) : null;
+  queueNotification({ guardian, phone, template:'reply', body: reply, studentId: s ? s.id : '',
+    dedupeKey: 'reply:' + phone + ':' + Date.now() + ':' + crypto.randomBytes(3).toString('hex') });
+  saveDb();
+  return { reply, guardianStatus: guardian ? guardian.status : 'unregistered', activeStudentId: s ? s.id : null };
+}
+
+// ---------- scheduled jobs ----------
+function addDays(dateStr, days) {
+  const d = new Date(dateStr + 'T00:00:00Z'); d.setUTCDate(d.getUTCDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+function runJobs() {
+  const t = todayStr(0);
+  const out = { feeReminders: 0, examReminders: 0, riskAlerts: 0 };
+  db.feeDues.filter(d => d.status !== 'Paid').forEach(d => {
+    const student = db.students.find(s => s.id === d.studentId); if (!student) return;
+    const balance = d.amount + (d.penalty || 0) - (d.paidAmount || 0);
+    const overdueDays = Math.round((new Date(t) - new Date(d.dueDate)) / 86400000);
+    const kind = d.dueDate === addDays(t, 3) ? 't-3' : d.dueDate === t ? 'due' :
+      (overdueDays > 0 && overdueDays % 7 === 0) ? 'overdue-' + overdueDays : null;
+    if (!kind) return;
+    const r = notifyStudentGuardians(student, 'fee-due',
+      { balance: money(balance), dueDate: d.dueDate, pay: upiLink(student, balance) ? 'Pay on UPI: ' + upiLink(student, balance) : '' },
+      { dedupePrefix: 'fee-due:' + kind + ':' + d.id + ':' + t });
+    out.feeReminders += r.queued;
+  });
+  db.exams.filter(e => e.date === addDays(t, 1) || e.date === addDays(t, 3)).forEach(e => {
+    const r = notifyClassGuardians(e.className, '', 'exam',
+      { exam: e.name, subject: e.subject, date: e.date, class: e.className },
+      { dedupePrefix: 'exam:' + e.id + ':' + t });
+    out.examReminders += r.queued;
+  });
+  const weekKey = t.slice(0, 4) + '-W' + Math.ceil((new Date(t) - new Date(t.slice(0, 4) + '-01-01')) / (7 * 86400000));
+  riskRadar().list.filter(r => r.zone === 'Red').forEach(r => {
+    const student = db.students.find(s => s.id === r.studentId); if (!student) return;
+    const res = notifyStudentGuardians(student, 'risk',
+      { zone: r.zone, reasons: r.reasons.join('; ') },
+      { dedupePrefix: 'risk:' + weekKey + ':' + student.id });
+    out.riskAlerts += res.queued;
+  });
+  audit(null, 'jobs-run', JSON.stringify(out));
+  saveDb();
+  return out;
+}
+
+// ---------- AI modules (rule-based, labelled) ----------
+function polishRemark(text) {
+  let t = String(text || '').trim()
+    .replace(/\b(uh|um|matlab|yaar|basically|actually)\b/gi, '')
+    .replace(/\s+/g, ' ').replace(/\s+([,.!?])/g, '$1');
+  if (t) t = t.charAt(0).toUpperCase() + t.slice(1);
+  if (t && !/[.!?]$/.test(t)) t += '.';
+  return t;
+}
+function studyCoach(student) {
+  const mk = marksSummary(student.id);
+  const weak = mk.weak.length ? mk.weak : [{ subject:'Mathematics', chapter:'Revision', pct: mk.avg ?? 0 }];
+  const days = ['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday'];
+  const plan = days.map((day, i) => {
+    const w = weak[i % weak.length];
+    return { day, subject: w.subject, chapter: w.chapter,
+      task: i === 6 ? 'Weekly revision + self test (30 minutes)' :
+        `Revise ${w.chapter} notes (20 min), solve 10 practice questions (30 min), note doubts for teacher.` };
+  });
+  const questions = [];
+  for (let i = 0; i < 10; i++) {
+    const w = weak[i % weak.length];
+    questions.push({ subject: w.subject, chapter: w.chapter,
+      question: `Practice Q${i + 1} (${w.subject} — ${w.chapter}): Solve one ${i % 2 ? 'word problem' : 'concept question'} from this chapter and write the steps in your notebook.` });
+  }
+  return { student: student.name, marksAvg: mk.avg, weak, plan, questions,
+    note: 'AI Coach (rule-based) — plan generated from marks data, not an external LLM.' };
+}
+function doubtSolver(question) {
+  const q = String(question || '').toLowerCase();
+  const examToday = db.exams.some(e => e.date === todayStr(0));
+  if (/exam.*(answer|paper|question)|paper leak|cheat|nakal|exam me answer|exam mein answer/.test(q) || (examToday && /answer bata|answers de/.test(q))) {
+    return { refused: true,
+      answer: 'Main exam ke answers ya paper nahi de sakta — ye cheating hoga. Lekin main abhi revision me madad kar sakta hu: topic batao, main step-by-step samjha dunga aur practice questions dunga.' };
+  }
+  const subjects = [['math','Mathematics'],['ganit','Mathematics'],['science','Science'],['vigyan','Science'],
+    ['english','English'],['hindi','Hindi'],['history','Social Science'],['computer','Computer'],['ai','Computer']];
+  const subject = (subjects.find(([k]) => q.includes(k)) || [null, 'General'])[1];
+  return { refused: false, subject,
+    answer: `Samjho step-by-step (${subject}):\n1. Pehle question ko dhyaan se padho aur diye gaye facts likho.\n2. Us chapter ka main formula/rule yaad karo aur yahan lagao.\n3. Ek chhota example khud solve karke check karo.\n4. Phir isi type ke 5 practice questions karo.\nApna exact topic ya chapter batao to main usi par example ke saath samjha dunga. (Doubt Solver — rule-based Hinglish guide)` };
+}
+function parentSummary(student) {
+  const att = attendancePct(student.id), fee = feeForStudent(student.id), mk = marksSummary(student.id);
+  const hw = db.homework.filter(h => h.className === student.className && h.section === student.section)
+    .sort((a, b) => b.date.localeCompare(a.date))[0];
+  const remark = db.remarks.filter(r => r.studentId === student.id)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+  return `Weekly summary — ${student.name} (Class ${student.className}-${student.section}): Attendance ${att.pct === null ? 'n/a' : att.pct + '%'}, ` +
+    `marks average ${mk.avg === null ? 'n/a' : mk.avg + '%'}, fees balance ${money(fee.balance)}` +
+    (hw ? `, latest homework: ${hw.subject} — ${hw.title} (due ${hw.dueDate})` : '') +
+    (remark ? `, teacher remark: ${remark.text}` : '') + '.';
+}
+
+// ---------- CSV ----------
+function parseCsv(text) {
+  const rows = []; let row = [], cur = '', inQ = false;
+  const s = String(text || '');
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (inQ) { if (c === '"' && s[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') inQ = false; else cur += c; }
+    else if (c === '"') inQ = true;
+    else if (c === ',') { row.push(cur.trim()); cur = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && s[i + 1] === '\n') i++; row.push(cur.trim()); cur = ''; if (row.some(x => x)) rows.push(row); row = []; }
+    else cur += c;
+  }
+  row.push(cur.trim()); if (row.some(x => x)) rows.push(row);
+  if (!rows.length) return [];
+  const head = rows[0].map(h => h.trim());
+  return rows.slice(1).map(r => Object.fromEntries(head.map((h, i) => [h, r[i] || ''])));
+}
+function toCsv(rows) {
+  const escCsv = (v) => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  if (!rows.length) return '';
+  const head = Object.keys(rows[0]);
+  return [head.join(','), ...rows.map(r => head.map(h => escCsv(r[h])).join(','))].join('\n');
+}
+function importPreview(csv) {
+  const rows = parseCsv(csv);
+  const seenAdm = new Set(), seenPhoneName = new Set();
+  const preview = rows.map((r, i) => {
+    const issues = [];
+    const name = r.name || r.studentName || '';
+    const admissionNo = r.admissionNo || '';
+    const gPhone = normalizePhone(r.guardianPhone || r.parentPhone || '');
+    const g2Phone = normalizePhone(r.guardian2Phone || '');
+    if (!name) issues.push('missing student name');
+    if (!r.className) issues.push('missing className');
+    if ((r.guardianPhone || r.parentPhone) && !validPhone(gPhone)) issues.push('invalid guardian phone');
+    if (r.guardian2Phone && !validPhone(g2Phone)) issues.push('invalid guardian2 phone');
+    let duplicate = false;
+    if (admissionNo && (db.students.some(s => s.admissionNo === admissionNo) || seenAdm.has(admissionNo))) { duplicate = true; issues.push('duplicate admissionNo'); }
+    const pnKey = gPhone + '|' + name.toLowerCase();
+    if (gPhone && seenPhoneName.has(pnKey)) { duplicate = true; issues.push('duplicate phone+name in file'); }
+    if (admissionNo) seenAdm.add(admissionNo);
+    if (gPhone) seenPhoneName.add(pnKey);
+    return { row: i + 2, name, className: r.className || '', section: r.section || 'A', admissionNo,
+      guardianName: r.guardianName || r.parentName || '', guardianPhone: gPhone,
+      guardian2Name: r.guardian2Name || '', guardian2Phone: g2Phone,
+      status: issues.some(x => x.startsWith('missing') || x.startsWith('invalid')) ? 'invalid' : duplicate ? 'duplicate' : 'valid',
+      issues };
+  });
+  return { rows: preview, summary: { total: preview.length,
+    valid: preview.filter(r => r.status === 'valid').length,
+    duplicate: preview.filter(r => r.status === 'duplicate').length,
+    invalid: preview.filter(r => r.status === 'invalid').length } };
+}
+function haversineM(lat1, lng1, lat2, lng2) {
+  const R = 6371000, rad = (d) => d * Math.PI / 180;
+  const a = Math.sin(rad(lat2 - lat1) / 2) ** 2 +
+    Math.cos(rad(lat1)) * Math.cos(rad(lat2)) * Math.sin(rad(lng2 - lng1) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+function usageData() {
+  const month = todayStr(0).slice(0, 7);
+  const sch = currentSchool();
+  const studentLimit = (sch && sch.usageCaps && sch.usageCaps.students) || db.settings.planLimitStudents || 500;
+  const notifCap = (sch && sch.usageCaps && sch.usageCaps.notificationsMonthly) || db.settings.notificationCapMonthly || 5000;
+  const notifMonth = db.notifications.filter(n => String(n.date || '').startsWith(month)).length;
+  const pct = (used, cap) => cap ? Math.round(used / cap * 100) : 0;
+  const warnings = [];
+  if (pct(db.students.length, studentLimit) >= 100) warnings.push('Student plan limit reached (100%)');
+  else if (pct(db.students.length, studentLimit) >= 80) warnings.push('Students at 80%+ of plan limit');
+  if (pct(notifMonth, notifCap) >= 100) warnings.push('Notification monthly cap reached (100%)');
+  else if (pct(notifMonth, notifCap) >= 80) warnings.push('Notifications at 80%+ of monthly cap');
+  return { plan: sch ? sch.plan : '-', students: db.students.length, studentLimit,
+    studentsPct: pct(db.students.length, studentLimit),
+    notificationsThisMonth: notifMonth, notificationCap: notifCap,
+    notificationsPct: pct(notifMonth, notifCap), warnings };
+}
+
 loadDb();
+setInterval(() => { runJobs(); processQueue().catch(() => {}); }, 6 * 3600000).unref();
 
 // ---------- auth / permissions ----------
-const TEACHER_WRITE = ['attendance','homework','exams','marks','timetable','onlineClasses','notices'];
-const RESOURCES = ['students','staff','enquiries','feeHeads','feeDues','payments','expenses','attendance','timetable','exams','marks','homework','onlineClasses','routes','books','issues','notices','messages','payroll','users'];
+const TEACHER_WRITE = ['attendance','homework','exams','marks','timetable','onlineClasses','notices','remarks'];
+const OFFICE_WRITE = ['students','feeHeads','feeDues','payments','expenses','enquiries','guardians'];
+const RESOURCES = ['students','staff','enquiries','feeHeads','feeDues','payments','expenses','attendance','timetable','exams','marks','homework','onlineClasses','routes','books','issues','notices','messages','payroll','users','guardians','remarks','notifications','auditLog','schools'];
 function canWrite(user, resource) {
-  if (user.role === 'admin') return true;
+  if (user.role === 'admin') return !['notifications','auditLog','schools'].includes(resource);
+  if (user.role === 'super') return resource === 'schools';
   if (user.role === 'teacher') return TEACHER_WRITE.includes(resource);
+  if (user.role === 'office') return OFFICE_WRITE.includes(resource);
   return false;
 }
+function teacherClassOk(user, className) {
+  return user.role !== 'teacher' || !user.className || !className || String(className) === String(user.className);
+}
 function visibleList(user, resource, list) {
-  if (user.role === 'admin' || user.role === 'teacher') {
-    return resource === 'users' && user.role !== 'admin' ? [] : list;
+  if (user.role === 'admin') return list;
+  if (user.role === 'super') return ['schools','auditLog','notifications'].includes(resource) ? list : [];
+  if (user.role === 'office') {
+    return ['students','feeHeads','feeDues','payments','expenses','enquiries','guardians','notices','routes','notifications']
+      .includes(resource) ? list : [];
+  }
+  if (user.role === 'teacher') {
+    if (['users','guardians','notifications','auditLog','schools','payroll','expenses'].includes(resource)) return [];
+    return list;
   }
   const sid = user.linkedStudentId;
   if (['students'].includes(resource)) return list.filter(x => x.id === sid);
   if (['payments','feeDues','marks','issues'].includes(resource)) return list.filter(x => x.studentId === sid);
   if (resource === 'attendance') return list.filter(x => x.personId === sid);
-  if (['users','staff','payroll','expenses','enquiries','messages'].includes(resource)) return [];
+  if (['users','staff','payroll','expenses','enquiries','messages','guardians','notifications','auditLog','schools','remarks'].includes(resource)) return [];
   return list; // timetable, homework, notices, exams, books, routes, onlineClasses, feeHeads: read-only
 }
 function publicUser(u) { const { passwordHash, salt, ...rest } = u; return rest; }
@@ -299,6 +886,13 @@ function dashboardData(user) {
     collectionLast7: last7, classWise,
     enquiriesNew: db.enquiries.filter(e => e.status === 'New').length,
     libraryOverdue: db.issues.filter(i => i.status === 'Overdue').length,
+    attendancePct: att.total ? Math.round((att.present + att.late) / att.total * 100) : 0,
+    absentCount: att.absent,
+    parentsInformedToday: db.notifications.filter(n => n.date === t && ['absent','late'].includes(n.template)).length,
+    notificationsToday: db.notifications.filter(n => n.date === t).length,
+    feeDueTotal: fees.pendingAmount,
+    riskCounts: riskRadar().counts,
+    pendingApprovals: db.guardians.filter(g => g.status === 'pending-approval').length,
   };
 }
 
@@ -371,6 +965,18 @@ function genie(qRaw) {
     return { answer: 'Recent notices:', data: [...db.notices].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5)
       .map(n => ({ Title: n.title, Audience: n.audience, Date: n.date })) };
   }
+  if (has('risk', 'red zone', 'early warning', 'danger')) {
+    const r = riskRadar();
+    return { answer: `Risk Radar (rule-based): Red ${r.counts.Red}, Yellow ${r.counts.Yellow}, Green ${r.counts.Green}. Highest risk:`,
+      data: r.list.filter(x => x.zone !== 'Green').slice(0, 10).map(x => ({ Student: x.name, Class: x.className + '-' + x.section, Zone: x.zone, Score: x.score, Reasons: x.reasons.join('; ') })) };
+  }
+  if (has('guardian', 'approval pending', 'pending approval')) {
+    return { answer: `${db.guardians.filter(g => g.status === 'verified').length} verified guardians, ${db.guardians.filter(g => g.status === 'pending-approval').length} pending approval, ${db.guardians.filter(g => g.status === 'pending-otp').length} pending OTP.` };
+  }
+  if (has('notification', 'message status', 'delivery')) {
+    const c = (st) => db.notifications.filter(n => n.status === st).length;
+    return { answer: `Notifications: queued ${c('queued')}, quiet-hours ${c('queued-quiet-hours')}, sent ${c('sent')}, delivered ${c('delivered')}, failed ${c('failed')}, opted-out ${c('opted-out')}.` };
+  }
   // student name lookup
   const found = db.students.find(s => q.includes(s.name.toLowerCase().split(' ')[0]) && s.name.toLowerCase().split(' ').every(p => q.includes(p)));
   if (found) {
@@ -397,7 +1003,8 @@ function readBody(req) {
   });
 }
 const MIME = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; charset=utf-8', '.css':'text/css; charset=utf-8',
-  '.jpg':'image/jpeg', '.png':'image/png', '.svg':'image/svg+xml', '.ico':'image/x-icon' };
+  '.jpg':'image/jpeg', '.png':'image/png', '.svg':'image/svg+xml', '.ico':'image/x-icon',
+  '.webmanifest':'application/manifest+json; charset=utf-8' };
 
 async function handleApi(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
@@ -413,8 +1020,47 @@ async function handleApi(req, res, url) {
     if (!user) return sendJson(res, 401, { error: 'Incorrect email or password' });
     const token = crypto.randomBytes(24).toString('hex');
     sessions.set(token, { userId: user.id, exp: Date.now() + 7 * 86400000 });
+    audit(user, 'login', user.email); saveDb();
     return sendJson(res, 200, { user: publicUser(user), settings: db.settings },
       { 'Set-Cookie': `session=${token}; HttpOnly; Path=/; Max-Age=${7 * 86400}; SameSite=Lax` });
+  }
+  // ----- WhatsApp webhook (no login; optional shared secret) -----
+  if (parts[1] === 'whatsapp' && parts[2] === 'inbound') {
+    if (method === 'GET') {
+      const challenge = url.searchParams.get('hub.challenge');
+      if (challenge) { res.writeHead(200, { 'Content-Type':'text/plain' }); return res.end(challenge); }
+      return sendJson(res, 200, { ok:true, webhook:'POST {from, text} or Evolution payload' });
+    }
+    if (method === 'POST') {
+      if (process.env.WHATSAPP_WEBHOOK_SECRET &&
+          req.headers['x-webhook-secret'] !== process.env.WHATSAPP_WEBHOOK_SECRET &&
+          url.searchParams.get('secret') !== process.env.WHATSAPP_WEBHOOK_SECRET)
+        return sendJson(res, 401, { error: 'Invalid webhook secret' });
+      const body = await readBody(req);
+      const data = body.data || {};
+      const from = body.from || body.phone ||
+        (data.key && data.key.remoteJid ? String(data.key.remoteJid).split('@')[0] : '') || '';
+      const msg = data.message || {};
+      const text = body.text || body.transcript || msg.conversation ||
+        (msg.extendedTextMessage && msg.extendedTextMessage.text) ||
+        (msg.audioMessage && msg.audioMessage.transcript) || data.transcript || '';
+      if (!from || !text) return sendJson(res, 400, { error: 'from and text are required' });
+      return sendJson(res, 200, handleWhatsAppInbound(from, text));
+    }
+  }
+  if (parts[1] === 'whatsapp' && parts[2] === 'status' && method === 'POST') {
+    if (process.env.WHATSAPP_WEBHOOK_SECRET &&
+        req.headers['x-webhook-secret'] !== process.env.WHATSAPP_WEBHOOK_SECRET &&
+        url.searchParams.get('secret') !== process.env.WHATSAPP_WEBHOOK_SECRET)
+      return sendJson(res, 401, { error: 'Invalid webhook secret' });
+    const body = await readBody(req);
+    const id = body.id || body.messageId || (body.data && body.data.id);
+    const status = String(body.status || (body.data && body.data.status) || '').toLowerCase();
+    const n = db.notifications.find(x => x.id === id);
+    if (!n) return sendJson(res, 404, { error: 'Notification not found' });
+    if (['sent','delivered','failed'].includes(status)) { n.status = status; if (status === 'delivered') n.sentAt = n.sentAt || nowIso(); }
+    saveDb();
+    return sendJson(res, 200, publicNotification(n));
   }
   const user = getSession(req);
   if (!user) return sendJson(res, 401, { error: 'Login required' });
@@ -434,7 +1080,12 @@ async function handleApi(req, res, url) {
     if (method === 'PUT') {
       if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only the admin can change settings' });
       const body = await readBody(req);
-      ['schoolName','tagline','theme','academicYear','logoText'].forEach(k => { if (body[k] !== undefined) db.settings[k] = String(body[k]); });
+      ['schoolName','tagline','theme','academicYear','logoText','upiId','customDomain','schoolLat','schoolLng','razorpayKeyId']
+        .forEach(k => { if (body[k] !== undefined) db.settings[k] = String(body[k]); });
+      ['geofenceRadius','quietStart','quietEnd','dailyCap','planLimitStudents','notificationCapMonthly']
+        .forEach(k => { if (body[k] !== undefined) db.settings[k] = Number(body[k]); });
+      ['geofenceEnabled','smsFallbackEnabled'].forEach(k => { if (body[k] !== undefined) db.settings[k] = !!body[k]; });
+      audit(user, 'settings-update', Object.keys(body).join(','));
       saveDb(); return sendJson(res, 200, db.settings);
     }
   }
@@ -463,8 +1114,12 @@ async function handleApi(req, res, url) {
       due.paidAmount = (due.paidAmount || 0) + amount;
       due.status = due.paidAmount >= due.amount ? 'Paid' : 'Partial';
     }
+    const notif = notifyStudentGuardians(student, 'receipt',
+      { amount: money(amount + penalty), receipt: payment.receiptNo },
+      { critical: true, dedupePrefix: 'receipt:' + payment.id });
+    audit(user, 'fee-collect', student.name + ' ' + money(amount + penalty) + ' ' + payment.receiptNo);
     saveDb();
-    return sendJson(res, 201, { payment, student: student.name, due });
+    return sendJson(res, 201, { payment, student: student.name, due, receiptNotificationsQueued: notif.queued });
   }
   if (parts[1] === 'fees' && parts[2] === 'summary') {
     const f = feeSummary();
@@ -477,6 +1132,15 @@ async function handleApi(req, res, url) {
     if (!canWrite(user, 'attendance')) return sendJson(res, 403, { error: 'You do not have permission to mark attendance' });
     const body = await readBody(req);
     const date = body.date || todayStr(0), type = body.type || 'student';
+    if (type === 'student' && body.className && !teacherClassOk(user, body.className))
+      return sendJson(res, 403, { error: 'Teachers can mark attendance only for their own class (' + user.className + '-' + (user.section || 'A') + ')' });
+    if (db.settings.geofenceEnabled && type === 'student') {
+      const lat = Number(body.lat), lng = Number(body.lng);
+      if (!body.lat || !body.lng) return sendJson(res, 400, { error: 'GPS geofence is ON: location is required to mark attendance' });
+      const dist = haversineM(lat, lng, Number(db.settings.schoolLat), Number(db.settings.schoolLng));
+      if (dist > Number(db.settings.geofenceRadius || 300))
+        return sendJson(res, 403, { error: 'Outside school geofence (' + Math.round(dist) + 'm away, allowed ' + db.settings.geofenceRadius + 'm)' });
+    }
     let saved = 0;
     (body.records || []).forEach(r => {
       const existing = db.attendance.find(a => a.date === date && a.type === type && a.personId === r.personId);
@@ -489,8 +1153,18 @@ async function handleApi(req, res, url) {
       }
       saved++;
     });
+    let parentsInformed = 0;
+    if (type === 'student') {
+      (body.records || []).filter(r => r.status === 'Absent' || r.status === 'Late').forEach(r => {
+        const student = db.students.find(s => s.id === r.personId); if (!student) return;
+        const res2 = notifyStudentGuardians(student, r.status === 'Absent' ? 'absent' : 'late',
+          { date }, { critical: true, dedupePrefix: r.status.toLowerCase() + ':' + date + ':' + student.id });
+        parentsInformed += res2.queued + res2.deduped;
+      });
+    }
+    audit(user, 'attendance-submit', type + ' ' + date + ' class ' + (body.className || '-') + ' saved=' + saved + ' parentsInformed=' + parentsInformed);
     saveDb();
-    return sendJson(res, 200, { saved, summary: attendanceOn(date, type) });
+    return sendJson(res, 200, { saved, summary: attendanceOn(date, type), parentsInformed });
   }
   if (parts[1] === 'enquiries' && parts[3] === 'convert' && method === 'POST') {
     if (!canWrite(user, 'enquiries')) return sendJson(res, 403, { error: 'You do not have permission' });
@@ -508,6 +1182,7 @@ async function handleApi(req, res, url) {
     const amount = 2500 + Number(student.className) * 150 + 600;
     db.feeDues.push({ id: uid('due'), studentId: student.id, head: 'Monthly Fee — ' + todayStr(0).slice(0, 7),
       amount, penalty: 0, dueDate: todayStr(5), paidAmount: 0, status: 'Pending' });
+    audit(user, 'enquiry-convert', student.name + ' ' + student.admissionNo);
     saveDb();
     return sendJson(res, 201, { student, enquiry: enq });
   }
@@ -547,10 +1222,20 @@ async function handleApi(req, res, url) {
         msg.status = r.ok ? 'Sent via WhatsApp API' : 'Failed (API error ' + r.status + ')';
       } catch (e) { msg.status = 'Failed (API unreachable)'; }
     }
-    db.messages.unshift(msg); saveDb();
-    return sendJson(res, 201, msg);
+    db.messages.unshift(msg);
+    let queued = 0; const seen = new Set();
+    db.students.forEach(st => verifiedGuardiansFor(st.id).forEach(g => {
+      if (seen.has(g.id)) return; seen.add(g.id);
+      const r = queueNotification({ guardian:g, template:'notice', studentId:st.id,
+        vars:{ title: msg.template, body: msg.body }, channel: msg.channel === 'SMS' ? 'sms' : 'whatsapp',
+        dedupeKey:'msg:' + msg.id + ':' + g.id });
+      if (r.notification && !r.deduped) queued++;
+    }));
+    audit(user, 'message-send', msg.template + ' queued=' + queued);
+    saveDb();
+    return sendJson(res, 201, { ...msg, notificationsQueued: queued });
   }
-  if (parts[1] === 'reportcard' && parts[2]) {
+  if (parts[1] === 'reportcard' && parts[2] && !parts[3]) {
     const student = db.students.find(s => s.id === parts[2]);
     if (!student) return sendJson(res, 404, { error: 'Student not found' });
     if ((user.role === 'parent' || user.role === 'student') && user.linkedStudentId !== student.id)
@@ -562,12 +1247,377 @@ async function handleApi(req, res, url) {
     const grade = pct >= 90 ? 'A+' : pct >= 80 ? 'A' : pct >= 70 ? 'B' : pct >= 60 ? 'C' : pct >= 50 ? 'D' : 'E';
     return sendJson(res, 200, { student, examName, rows, total, max, percentage: pct, grade, settings: db.settings });
   }
+  // ----- guardians -----
+  if (parts[1] === 'guardians' && method === 'POST' && !parts[2]) {
+    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can add guardians' });
+    const body = await readBody(req);
+    const phone = normalizePhone(body.phone);
+    if (!validPhone(phone)) return sendJson(res, 400, { error: 'Invalid guardian phone number' });
+    const studentIds = body.studentIds || (body.studentId ? [body.studentId] : []);
+    if (!studentIds.length) return sendJson(res, 400, { error: 'Select at least one student' });
+    let guardian = db.guardians.find(g => g.phone === phone);
+    if (guardian) {
+      studentIds.forEach(id => { if (!guardian.studentIds.includes(id)) guardian.studentIds.push(id); });
+      if (body.name) guardian.name = body.name;
+    } else {
+      guardian = { id: uid('grd'), name: body.name || 'Parent', phone, studentIds,
+        primaryStudentId: studentIds[0], activeStudentId: studentIds[0], status: 'pending-otp',
+        optOut: false, language: body.language || 'en', createdVia: 'office', createdAt: todayStr(0) };
+      db.guardians.unshift(guardian);
+    }
+    if (body.language) guardian.language = body.language;
+    if (guardian.status !== 'verified') issueOtp(guardian);
+    audit(user, 'guardian-add', guardian.name + ' ' + phone + ' students=' + studentIds.join(','));
+    saveDb();
+    return sendJson(res, 201, { guardian, note: guardian.status === 'verified' ? 'Already verified' : 'OTP queued on WhatsApp (office-added: auto-approved after OTP)' });
+  }
+  if (parts[1] === 'guardians' && parts[2] && parts[3] && method === 'POST') {
+    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can manage guardians' });
+    const guardian = db.guardians.find(g => g.id === parts[2]);
+    if (!guardian) return sendJson(res, 404, { error: 'Guardian not found' });
+    const body = await readBody(req);
+    const action = parts[3];
+    if (action === 'approve') {
+      guardian.status = 'verified';
+      queueNotification({ guardian, template:'notice', vars:{ title:'Registration approved', body:'Your WhatsApp registration is approved. Send MENU to see options.' },
+        dedupeKey:'approved:' + guardian.id + ':' + Date.now() });
+    } else if (action === 'reject') guardian.status = 'restricted';
+    else if (action === 'restrict') guardian.status = 'restricted';
+    else if (action === 'unrestrict') guardian.status = 'pending-approval';
+    else if (action === 'resend-otp') { if (guardian.status !== 'verified') issueOtp(guardian); }
+    else if (action === 'primary') { guardian.primaryStudentId = body.studentId; guardian.activeStudentId = body.studentId; }
+    else if (action === 'add-student') { if (!guardian.studentIds.includes(body.studentId)) guardian.studentIds.push(body.studentId); }
+    else if (action === 'remove-student') guardian.studentIds = guardian.studentIds.filter(id => id !== body.studentId);
+    else if (action === 'language') guardian.language = body.language === 'hi' ? 'hi' : 'en';
+    else return sendJson(res, 404, { error: 'Unknown guardian action' });
+    audit(user, 'guardian-' + action, guardian.name + ' ' + guardian.phone);
+    saveDb();
+    return sendJson(res, 200, { guardian });
+  }
+  if (parts[1] === 'approvals' && method === 'GET') {
+    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can view approvals' });
+    return sendJson(res, 200, db.guardians.filter(g => g.status === 'pending-approval')
+      .map(g => ({ ...g, students: g.studentIds.map(id => db.students.find(s => s.id === id)).filter(Boolean)
+        .map(s => ({ id:s.id, name:s.name, className:s.className, section:s.section, studentCode:s.studentCode })) })));
+  }
+  // ----- notifications / delivery -----
+  if (parts[1] === 'notifications' && parts[2] === 'report' && method === 'GET') {
+    if (!['admin','office','super'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    const counts = {};
+    db.notifications.forEach(n => counts[n.status] = (counts[n.status] || 0) + 1);
+    return sendJson(res, 200, { counts, total: db.notifications.length,
+      whatsappConnected: !!(process.env.WHATSAPP_API_URL && process.env.WHATSAPP_API_KEY),
+      smsConnected: !!process.env.SMS_API_URL,
+      list: db.notifications.slice(0, 200).map(publicNotification) });
+  }
+  if (parts[1] === 'notifications' && parts[2] === 'retry' && method === 'POST') {
+    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    const body = await readBody(req);
+    const targets = body.id ? db.notifications.filter(n => n.id === body.id)
+      : db.notifications.filter(n => n.status === 'failed');
+    let retried = 0;
+    for (const n of targets) { n.attempts = 0; n.status = 'queued'; n.error = ''; retried++; await processNotification(n); }
+    audit(user, 'notifications-retry', 'retried=' + retried);
+    saveDb();
+    return sendJson(res, 200, { retried, list: targets.map(publicNotification) });
+  }
+  if (parts[1] === 'templates' && method === 'GET') return sendJson(res, 200, TEMPLATES);
+  if (parts[1] === 'jobs' && parts[2] === 'run' && method === 'POST') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only admin can run jobs' });
+    const result = runJobs();
+    await processQueue();
+    return sendJson(res, 200, result);
+  }
+  // ----- broadcast -----
+  if (parts[1] === 'broadcast' && method === 'POST') {
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only admin can broadcast' });
+    if (!featureFlag('broadcast')) return sendJson(res, 403, { error: 'Broadcast feature is OFF for this school (Super Admin feature flag)' });
+    const body = await readBody(req);
+    if (!body.title || !body.body) return sendJson(res, 400, { error: 'Title and message are required' });
+    const notice = { id: uid('nt'), title: body.title, body: body.body,
+      audience: body.className ? 'Class ' + body.className + ' Parents' : 'Parents', date: todayStr(0) };
+    db.notices.unshift(notice);
+    let queued = 0, deduped = 0;
+    const targets = body.className ? db.students.filter(s => s.className === String(body.className)) : db.students;
+    const seenGuardians = new Set();
+    targets.forEach(s => verifiedGuardiansFor(s.id).forEach(g => {
+      if (seenGuardians.has(g.id)) return; seenGuardians.add(g.id);
+      const r = queueNotification({ guardian: g, template:'notice', studentId: s.id,
+        vars:{ title: body.title, body: body.body }, dedupePrefix: undefined,
+        dedupeKey: 'broadcast:' + notice.id + ':' + g.id });
+      if (r.notification && !r.deduped) queued++; else deduped++;
+    }));
+    audit(user, 'broadcast', body.title + ' class=' + (body.className || 'all') + ' queued=' + queued);
+    saveDb();
+    return sendJson(res, 201, { notice, queued, deduped, guardians: seenGuardians.size });
+  }
+  // ----- risk / usage / audit -----
+  if (parts[1] === 'risk' && method === 'GET') {
+    if (!['admin','teacher'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    return sendJson(res, 200, riskRadar());
+  }
+  if (parts[1] === 'usage' && method === 'GET') {
+    if (!['admin','super'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    return sendJson(res, 200, usageData());
+  }
+  if (parts[1] === 'audit' && method === 'GET') {
+    if (!['admin','super'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    return sendJson(res, 200, db.auditLog.slice(0, 300));
+  }
+  // ----- marks analysis -----
+  if (parts[1] === 'marks' && parts[2] === 'analysis' && method === 'GET') {
+    if (!['admin','teacher'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    const examId = url.searchParams.get('examId');
+    const rows = examId ? db.marks.filter(m => m.examId === examId) : db.marks;
+    if (!rows.length) return sendJson(res, 200, { count:0, classAverage:null, topper:null, weakChapters:[] });
+    const pcts = rows.map(m => ({ ...m, pct: m.marks / m.maxMarks * 100 }));
+    const byStudent = {};
+    pcts.forEach(m => { (byStudent[m.studentId] = byStudent[m.studentId] || []).push(m.pct); });
+    const studentAvgs = Object.entries(byStudent).map(([id, arr]) => ({
+      studentId:id, name:(db.students.find(s => s.id === id) || {}).name || id,
+      avg: Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) })).sort((a, b) => b.avg - a.avg);
+    const byChapter = {};
+    pcts.forEach(m => { const k = m.subject + ' — ' + (m.chapter || 'General'); (byChapter[k] = byChapter[k] || []).push(m.pct); });
+    const weakChapters = Object.entries(byChapter).map(([chapter, arr]) => ({
+      chapter, avg: Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) }))
+      .filter(x => x.avg < 60).sort((a, b) => a.avg - b.avg);
+    return sendJson(res, 200, { count: rows.length,
+      classAverage: Math.round(pcts.reduce((a, m) => a + m.pct, 0) / pcts.length),
+      topper: studentAvgs[0] || null, studentAvgs, weakChapters });
+  }
+  // ----- remarks -----
+  if (parts[1] === 'remarks' && parts[2] === 'polish' && method === 'POST') {
+    const body = await readBody(req);
+    return sendJson(res, 200, { polished: polishRemark(body.text), note: 'Rule-based cleanup (capitalisation, punctuation, filler removal)' });
+  }
+  // ----- report card send -----
+  if (parts[1] === 'reportcard' && parts[2] && parts[3] === 'send' && method === 'POST') {
+    if (!['admin','teacher','office'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    const student = db.students.find(s => s.id === parts[2]);
+    if (!student) return sendJson(res, 404, { error: 'Student not found' });
+    const body = await readBody(req);
+    const link = (process.env.PUBLIC_URL || 'https://smartschool.khansirai.cloud') + '/?report=' + student.id;
+    const r = notifyStudentGuardians(student, 'reportcard',
+      { exam: body.exam || 'Unit Test 1', link },
+      { dedupePrefix: 'reportcard:' + student.id + ':' + (body.exam || 'Unit Test 1') + ':' + todayStr(0) });
+    audit(user, 'reportcard-send', student.name + ' queued=' + r.queued);
+    saveDb();
+    return sendJson(res, 200, { queued: r.queued, deduped: r.deduped, link });
+  }
+  // ----- import / export -----
+  if (parts[1] === 'import' && parts[2] === 'preview' && method === 'POST') {
+    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can import' });
+    const body = await readBody(req);
+    return sendJson(res, 200, importPreview(body.csv || ''));
+  }
+  if (parts[1] === 'import' && parts[2] === 'confirm' && method === 'POST') {
+    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Only admin/office can import' });
+    const body = await readBody(req);
+    const preview = importPreview(body.csv || '');
+    let created = 0, merged = 0, guardiansCreated = 0, skipped = 0;
+    preview.rows.forEach(r => {
+      if (r.status === 'invalid') { skipped++; return; }
+      let student = r.admissionNo ? db.students.find(s => s.admissionNo === r.admissionNo) : null;
+      if (student && body.mergeDuplicates !== false) {
+        student.name = r.name || student.name; student.className = r.className || student.className;
+        student.section = r.section || student.section; merged++;
+      } else if (!student) {
+        student = { id: uid('stu'), admissionNo: r.admissionNo || 'KS2026' + (3000 + db.students.length),
+          studentCode: 'STU-' + String(db.students.length + 1).padStart(3, '0'),
+          name: r.name, className: r.className, section: r.section,
+          roll: String(db.students.filter(s => s.className === r.className).length + 1),
+          dob:'', gender:'', parentName: r.guardianName, parentPhone: r.guardianPhone.replace('+91',''),
+          parentEmail:'', address:'', udise:'', transportRouteId:'', status:'Active', admissionDate: todayStr(0) };
+        db.students.push(student); created++;
+        db.feeDues.push({ id: uid('due'), studentId: student.id, head:'Monthly Fee — ' + todayStr(0).slice(0,7),
+          amount: 2500 + Number(r.className || 5) * 150 + 600, penalty:0, dueDate: todayStr(5), paidAmount:0, status:'Pending' });
+      } else { skipped++; return; }
+      [[r.guardianName, r.guardianPhone], [r.guardian2Name, r.guardian2Phone]].forEach(([gName, gPhone]) => {
+        if (!gPhone || !validPhone(gPhone)) return;
+        let g = db.guardians.find(x => x.phone === gPhone);
+        if (!g) {
+          g = { id: uid('grd'), name: gName || student.parentName || 'Parent', phone: gPhone, studentIds: [],
+            primaryStudentId: student.id, activeStudentId: student.id, status:'pending-otp',
+            optOut:false, language:'en', createdVia:'office', createdAt: todayStr(0) };
+          db.guardians.unshift(g); guardiansCreated++; issueOtp(g);
+        }
+        if (!g.studentIds.includes(student.id)) g.studentIds.push(student.id);
+      });
+    });
+    audit(user, 'csv-import', `created=${created} merged=${merged} guardians=${guardiansCreated} skipped=${skipped}`);
+    saveDb();
+    return sendJson(res, 200, { created, merged, guardiansCreated, skipped, summary: preview.summary });
+  }
+  if (parts[1] === 'export' && parts[2] && method === 'GET') {
+    if (!['admin','office','super'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    const kind = parts[2].replace('.csv', '');
+    let rows = [];
+    if (kind === 'students') rows = db.students.map(s => ({ studentCode:s.studentCode, admissionNo:s.admissionNo, name:s.name,
+      className:s.className, section:s.section, roll:s.roll, parentName:s.parentName, parentPhone:s.parentPhone, status:s.status }));
+    else if (kind === 'fees') rows = db.feeDues.map(d => { const s = db.students.find(x => x.id === d.studentId) || {};
+      return { student:s.name || '', studentCode:s.studentCode || '', head:d.head, amount:d.amount, penalty:d.penalty || 0,
+        paid:d.paidAmount || 0, balance:d.amount + (d.penalty || 0) - (d.paidAmount || 0), dueDate:d.dueDate, status:d.status }; });
+    else if (kind === 'notifications') rows = db.notifications.map(n => ({ date:n.date, to:n.to, template:n.template,
+      channel:n.channel, status:displayStatus(n), attempts:n.attempts, body:n.body }));
+    else return sendJson(res, 404, { error: 'Unknown export' });
+    audit(user, 'csv-export', kind + ' rows=' + rows.length); saveDb();
+    res.writeHead(200, { 'Content-Type':'text/csv; charset=utf-8',
+      'Content-Disposition':'attachment; filename="' + kind + '.csv"' });
+    return res.end(toCsv(rows));
+  }
+  // ----- AI modules -----
+  if (parts[1] === 'ai' && method === 'POST') {
+    const body = await readBody(req);
+    const sch = currentSchool();
+    if (parts[2] === 'study-coach') {
+      if (!featureFlag('aiCoach') || (sch && sch.plan === 'Basic'))
+        return sendJson(res, 403, { error: 'AI Coach is not enabled on this plan (Super Admin feature flag / plan)' });
+      const student = db.students.find(s => s.id === body.studentId);
+      if (!student) return sendJson(res, 404, { error: 'Student not found' });
+      return sendJson(res, 200, studyCoach(student));
+    }
+    if (parts[2] === 'doubt') {
+      if (!featureFlag('doubtSolver') || (sch && sch.plan === 'Basic'))
+        return sendJson(res, 403, { error: 'Doubt Solver is not enabled on this plan (Super Admin feature flag / plan)' });
+      return sendJson(res, 200, doubtSolver(body.question));
+    }
+    if (parts[2] === 'parent-summary') {
+      const student = db.students.find(s => s.id === body.studentId);
+      if (!student) return sendJson(res, 404, { error: 'Student not found' });
+      const summary = parentSummary(student);
+      let queued = 0;
+      if (body.queue) {
+        verifiedGuardiansFor(student.id).forEach(g => {
+          const r = queueNotification({ guardian:g, template:'reply', body: summary, studentId: student.id,
+            dedupeKey:'summary:' + student.id + ':' + todayStr(0) + ':' + g.id });
+          if (r.notification && !r.deduped) queued++;
+        });
+        saveDb();
+      }
+      return sendJson(res, 200, { summary, queued });
+    }
+    return sendJson(res, 404, { error: 'Unknown AI module' });
+  }
+  // ----- add-ons / integrations status -----
+  if (parts[1] === 'addons' && method === 'GET') {
+    if (!['admin','super'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    const sch = currentSchool();
+    return sendJson(res, 200, {
+      whatsapp: { connected: !!(process.env.WHATSAPP_API_URL && process.env.WHATSAPP_API_KEY),
+        note: 'Needs WHATSAPP_API_URL + WHATSAPP_API_KEY env (spare number only for unofficial tools). Webhook: POST /api/whatsapp/inbound' },
+      sms: { connected: !!process.env.SMS_API_URL, fallbackEnabled: !!db.settings.smsFallbackEnabled,
+        note: 'SMS fallback needs SMS_API_URL (+ SMS_API_KEY) env / Android gateway' },
+      razorpay: { connected: !!(db.settings.razorpayKeyId && process.env.RAZORPAY_KEY_SECRET),
+        keyIdSet: !!db.settings.razorpayKeyId, secretSet: !!process.env.RAZORPAY_KEY_SECRET,
+        note: 'Key ID in Settings, secret only via RAZORPAY_KEY_SECRET env' },
+      upi: { connected: !!db.settings.upiId, upiId: db.settings.upiId || '', note: 'UPI pay links in fee messages when UPI ID is set' },
+      cctvAttendance: { enabled: featureFlag('cctvAttendance'), connected: false, note: 'CCTV / face-recognition attendance: not connected (add-on)' },
+      busGps: { connected: false, note: 'Bus GPS: not connected. Arrival-alert template is ready.' },
+      admissionsCrm: { connected: true, note: 'Enquiries pipeline with source/stage is live in Admissions' },
+      customDomain: { domain: db.settings.customDomain || '', note: 'White-label name/theme in Settings; custom domain via Coolify/DNS' },
+      plan: sch ? sch.plan : '-', featureFlags: sch ? sch.featureFlags : {},
+    });
+  }
+  if (parts[1] === 'razorpay' && parts[2] === 'payment-link' && method === 'POST') {
+    if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
+    const body = await readBody(req);
+    const student = db.students.find(s => s.id === body.studentId);
+    if (!student) return sendJson(res, 404, { error: 'Student not found' });
+    const amount = Number(body.amount) || feeForStudent(student.id).balance;
+    if (!db.settings.razorpayKeyId || !process.env.RAZORPAY_KEY_SECRET)
+      return sendJson(res, 400, { error: 'Razorpay is not connected. Set Key ID in Settings and RAZORPAY_KEY_SECRET env on the server. No payment link was created.' });
+    try {
+      const auth = Buffer.from(db.settings.razorpayKeyId + ':' + process.env.RAZORPAY_KEY_SECRET).toString('base64');
+      const r = await fetch('https://api.razorpay.com/v1/payment_links', { method:'POST',
+        headers:{ 'Content-Type':'application/json', Authorization:'Basic ' + auth },
+        body: JSON.stringify({ amount: Math.round(amount * 100), currency:'INR',
+          description:'Fees — ' + student.name + ' (' + (student.studentCode || '') + ')',
+          customer:{ name: student.parentName || student.name, contact: normalizePhone(student.parentPhone) } }) });
+      const data = await r.json().catch(() => ({}));
+      if (!r.ok) return sendJson(res, 502, { error: 'Razorpay error: ' + ((data.error && data.error.description) || r.status) });
+      audit(user, 'razorpay-link', student.name + ' ' + money(amount)); saveDb();
+      return sendJson(res, 201, { link: data.short_url, amount, student: student.name });
+    } catch (e) { return sendJson(res, 502, { error: 'Razorpay unreachable' }); }
+  }
+  // ----- super admin: schools -----
+  if (parts[1] === 'schools') {
+    if (user.role !== 'super' && !(user.role === 'admin' && method === 'GET'))
+      return sendJson(res, 403, { error: 'Only Super Admin can manage schools' });
+    if (method === 'GET' && !parts[2]) return sendJson(res, 200, db.schools);
+    if (method === 'POST' && parts[2] === 'seed-demo') {
+      const slug = 'demo-' + crypto.randomBytes(2).toString('hex');
+      const school = { id: uid('sch'), name:'Demo School ' + slug, slug, subdomain: slug + '.khansirai.cloud',
+        plan:'Pro', featureFlags:{ cctvAttendance:false, aiCoach:true, doubtSolver:false, broadcast:true },
+        usageCaps:{ students:300, notificationsMonthly:3000 },
+        billing:{ perStudentRate:40, graceDays:7, status:'active' }, whatsappInstance:'pending setup',
+        invoices:[], createdAt: todayStr(0) };
+      db.schools.push(school); audit(user, 'school-seed-demo', school.name); saveDb();
+      return sendJson(res, 201, school);
+    }
+    if (method === 'POST' && !parts[2]) {
+      const body = await readBody(req);
+      if (!body.name) return sendJson(res, 400, { error: 'School name is required' });
+      const slug = String(body.slug || body.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+      if (db.schools.some(s => s.slug === slug)) return sendJson(res, 400, { error: 'Slug already exists' });
+      const school = { id: uid('sch'), name: body.name, slug, subdomain: slug + '.khansirai.cloud',
+        plan: ['Basic','Pro','AI-Max'].includes(body.plan) ? body.plan : 'Basic',
+        featureFlags:{ cctvAttendance:false, aiCoach: body.plan !== 'Basic', doubtSolver: body.plan === 'AI-Max', broadcast:true },
+        usageCaps:{ students: Number(body.studentCap) || 500, notificationsMonthly: Number(body.notificationCap) || 5000 },
+        billing:{ perStudentRate: Number(body.perStudentRate) || 50, graceDays:7, status:'active' },
+        whatsappInstance:'pending setup', invoices:[], createdAt: todayStr(0) };
+      db.schools.push(school); audit(user, 'school-create', school.name + ' ' + school.subdomain); saveDb();
+      return sendJson(res, 201, { ...school, note:'School record created. Subdomain DNS + WhatsApp instance setup is pending (not auto-provisioned).' });
+    }
+    const school = db.schools.find(s => s.id === parts[2]);
+    if (!school) return sendJson(res, 404, { error: 'School not found' });
+    if (method === 'PUT') {
+      const body = await readBody(req);
+      if (body.plan && ['Basic','Pro','AI-Max'].includes(body.plan)) school.plan = body.plan;
+      if (body.featureFlags) school.featureFlags = { ...school.featureFlags, ...body.featureFlags };
+      if (body.usageCaps) school.usageCaps = { ...school.usageCaps, ...body.usageCaps };
+      if (body.billing) school.billing = { ...school.billing, ...body.billing };
+      if (body.name) school.name = body.name;
+      audit(user, 'school-update', school.name + ' plan=' + school.plan); saveDb();
+      return sendJson(res, 200, school);
+    }
+    if (method === 'POST' && parts[3]) {
+      const body = await readBody(req);
+      if (parts[3] === 'pause') school.billing.status = 'paused';
+      else if (parts[3] === 'resume') school.billing.status = 'active';
+      else if (parts[3] === 'grace') school.billing.status = 'grace';
+      else if (parts[3] === 'invoice') {
+        const studentsCount = school.id === db.settings.currentSchoolId ? db.students.length : 0;
+        const invoice = { id: uid('inv'), month: todayStr(0).slice(0,7), students: studentsCount,
+          rate: school.billing.perStudentRate, amount: studentsCount * school.billing.perStudentRate,
+          status:'unpaid', date: todayStr(0), dueDate: addDays(todayStr(0), school.billing.graceDays || 7) };
+        school.invoices.unshift(invoice);
+        audit(user, 'school-invoice', school.name + ' ' + money(invoice.amount)); saveDb();
+        return sendJson(res, 201, { school, invoice });
+      } else if (parts[3] === 'delete') {
+        if (school.id === db.settings.currentSchoolId) {
+          if (body.confirm !== 'DELETE ' + school.slug)
+            return sendJson(res, 400, { error: 'Current school: export data first, then type DELETE ' + school.slug + ' to confirm' });
+          db.settings.currentSchoolId = '';
+        }
+        db.schools = db.schools.filter(s => s.id !== school.id);
+        audit(user, 'school-delete', school.name); saveDb();
+        return sendJson(res, 200, { ok:true, deleted: school.name });
+      } else return sendJson(res, 404, { error: 'Unknown school action' });
+      audit(user, 'school-' + parts[3], school.name); saveDb();
+      return sendJson(res, 200, school);
+    }
+  }
+
   // generic CRUD
   const resource = parts[1];
   if (RESOURCES.includes(resource)) {
     if (method === 'GET' && !parts[2]) {
       let list = visibleList(user, resource, db[resource]);
       if (resource === 'users') list = list.map(publicUser);
+      if (resource === 'notifications') list = list.map(publicNotification);
+      if (resource === 'guardians') list = list.map(g => ({ ...g, otpHash: undefined,
+        students: g.studentIds.map(id => db.students.find(s => s.id === id)).filter(Boolean)
+          .map(s => ({ id:s.id, name:s.name, className:s.className, section:s.section, studentCode:s.studentCode })) }));
       return sendJson(res, 200, list);
     }
     if (method === 'GET' && parts[2]) {
@@ -578,6 +1628,13 @@ async function handleApi(req, res, url) {
     if (!canWrite(user, resource)) return sendJson(res, 403, { error: 'You do not have permission to do this' });
     const body = await readBody(req);
     if (method === 'POST') {
+      if (user.role === 'teacher' && ['homework','exams','notices'].includes(resource) && body.className && !teacherClassOk(user, body.className))
+        return sendJson(res, 403, { error: 'Teachers can add only for their own class (' + user.className + ')' });
+      if (user.role === 'teacher' && ['marks','remarks'].includes(resource)) {
+        const st = db.students.find(x => x.id === body.studentId);
+        if (st && !teacherClassOk(user, st.className))
+          return sendJson(res, 403, { error: 'Teachers can add only for their own class students' });
+      }
       const item = { ...body, id: uid(resource.slice(0, 3)) };
       if (resource === 'users') {
         if (!body.email || !body.password) return sendJson(res, 400, { error: 'Email and password are required' });
@@ -586,8 +1643,37 @@ async function handleApi(req, res, url) {
       }
       if (resource === 'books') { item.copies = Number(item.copies) || 1; item.available = item.copies; }
       if (resource === 'payroll') item.net = (Number(item.base) || 0) + (Number(item.allowances) || 0) - (Number(item.deductions) || 0);
-      db[resource].unshift(item); saveDb();
-      return sendJson(res, 201, resource === 'users' ? publicUser(item) : item);
+      db[resource].unshift(item);
+      let notificationsQueued = 0;
+      if (resource === 'homework') {
+        notificationsQueued = notifyClassGuardians(item.className, item.section, 'homework',
+          { subject:item.subject, title:item.title, dueDate:item.dueDate, class:item.className + '-' + item.section },
+          { dedupePrefix:'homework:' + item.id }).queued;
+      }
+      if (resource === 'marks') {
+        const st = db.students.find(x => x.id === item.studentId);
+        if (st) notificationsQueued = notifyStudentGuardians(st, 'marks',
+          { detail: item.subject + ' ' + item.marks + '/' + item.maxMarks + ' (' + item.examName + ')' },
+          { dedupePrefix:'marks:' + (item.examId || item.examName) + ':' + st.id + ':' + todayStr(0) }).queued;
+      }
+      if (resource === 'remarks') {
+        item.date = item.date || todayStr(0); item.teacher = item.teacher || user.name; item.published = true;
+        const st = db.students.find(x => x.id === item.studentId);
+        if (st) notificationsQueued = notifyStudentGuardians(st, 'remark', { text:item.text },
+          { dedupePrefix:'remark:' + item.id }).queued;
+      }
+      if (resource === 'notices') {
+        const seen = new Set();
+        db.students.forEach(st => verifiedGuardiansFor(st.id).forEach(g => {
+          if (seen.has(g.id)) return; seen.add(g.id);
+          const r = queueNotification({ guardian:g, template:'notice', studentId:st.id,
+            vars:{ title:item.title, body:item.body }, dedupeKey:'notice:' + item.id + ':' + g.id });
+          if (r.notification && !r.deduped) notificationsQueued++;
+        }));
+      }
+      audit(user, resource + '-create', item.name || item.title || item.id);
+      saveDb();
+      return sendJson(res, 201, resource === 'users' ? publicUser(item) : { ...item, notificationsQueued });
     }
     const idx = db[resource].findIndex(x => x.id === parts[2]);
     if (idx < 0) return sendJson(res, 404, { error: 'Not found' });
@@ -602,10 +1688,18 @@ async function handleApi(req, res, url) {
         const p = db[resource][idx];
         p.net = (Number(p.base) || 0) + (Number(p.allowances) || 0) - (Number(p.deductions) || 0);
       }
+      if (resource === 'marks') {
+        const st = db.students.find(x => x.id === db[resource][idx].studentId);
+        if (st) notifyStudentGuardians(st, 'marks',
+          { detail: db[resource][idx].subject + ' ' + db[resource][idx].marks + '/' + db[resource][idx].maxMarks },
+          { dedupePrefix:'marks:' + (db[resource][idx].examId || '') + ':' + st.id + ':' + todayStr(0) });
+      }
+      audit(user, resource + '-update', db[resource][idx].name || db[resource][idx].title || parts[2]);
       saveDb();
       return sendJson(res, 200, resource === 'users' ? publicUser(db[resource][idx]) : db[resource][idx]);
     }
     if (method === 'DELETE') {
+      audit(user, resource + '-delete', db[resource][idx].name || db[resource][idx].title || parts[2]);
       db[resource].splice(idx, 1); saveDb();
       return sendJson(res, 200, { ok: true });
     }
