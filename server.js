@@ -196,7 +196,7 @@ const SEED_TRANSLATIONS = {
   'Assalamualaikum, is mahine ki fees pending hai. Kripya jald jama karein. — Khan Sir\'s AI Academy': 'Dear Parent, this month\'s fee is pending. Please pay at the earliest. — Khan Sir\'s AI Academy'
 };
 function translateSeedText(node) {
-  if (Array.isArray(node)) return node.some(translateSeedText);
+  if (Array.isArray(node)) { let changed = false; for (const item of node) if (translateSeedText(item)) changed = true; return changed; }
   if (node && typeof node === 'object') {
     let changed = false;
     for (const k of Object.keys(node)) {
