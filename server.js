@@ -1720,7 +1720,7 @@ const server = http.createServer(async (req, res) => {
       return res.end(fs.readFileSync(idx));
     }
     res.writeHead(200, { 'Content-Type': MIME[path.extname(filePath)] || 'application/octet-stream',
-      'Cache-Control': filePath.endsWith('.html') ? 'no-cache' : 'public, max-age=3600' });
+      'Cache-Control': /\.(html|js|css|webmanifest)$/.test(filePath) ? 'no-cache' : 'public, max-age=86400' });
     res.end(fs.readFileSync(filePath));
   } catch (e) {
     console.error(e);
