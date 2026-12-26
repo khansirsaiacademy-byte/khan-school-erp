@@ -133,10 +133,10 @@ function seed() {
       studentId:s.id, subject:sub, marks: 28 + ((i * 7 + j * 5) % 21), maxMarks:50 }));
   });
   const homework = [
-    { id:'hw_1', className:'10', section:'A', subject:'Mathematics', title:'Chapter 5 — Quadratic Equations, Q1–10', description:'Notebook me solve karke lao', dueDate: todayStr(1), date:t, teacher:'Fatima Noor' },
-    { id:'hw_2', className:'8', section:'A', subject:'Science', title:'Light chapter ke diagram banao', description:'', dueDate: todayStr(1), date:t, teacher:'Rajesh Kumar' },
+    { id:'hw_1', className:'10', section:'A', subject:'Mathematics', title:'Chapter 5 — Quadratic Equations, Q1–10', description:'Solve in your notebook', dueDate: todayStr(1), date:t, teacher:'Fatima Noor' },
+    { id:'hw_2', className:'8', section:'A', subject:'Science', title:'Draw diagrams from the Light chapter', description:'', dueDate: todayStr(1), date:t, teacher:'Rajesh Kumar' },
     { id:'hw_3', className:'6', section:'A', subject:'English', title:'Essay: My School (150 words)', description:'', dueDate: todayStr(2), date:t, teacher:'Priya Singh' },
-    { id:'hw_4', className:'5', section:'A', subject:'Hindi', title:'Path 7 ke prashn-uttar', description:'', dueDate: todayStr(1), date: todayStr(-1), teacher:'Sunita Devi' },
+    { id:'hw_4', className:'5', section:'A', subject:'Hindi', title:'Chapter 7 questions and answers', description:'', dueDate: todayStr(1), date: todayStr(-1), teacher:'Sunita Devi' },
   ];
   const onlineClasses = [
     { id:'oc_1', className:'10', subject:'Mathematics', topic:'Quadratic Equations revision', date:t, time:'17:00', link:'https://meet.khansirai.cloud/class10-maths', teacher:'Fatima Noor' },
@@ -146,7 +146,7 @@ function seed() {
     ['Mathematics Class 10 (NCERT)','NCERT','9788174506344','Textbook',12],['Science Class 10 (NCERT)','NCERT','9788174506436','Textbook',10],
     ['Wings of Fire','A.P.J. Abdul Kalam','9788173711466','Biography',5],['The Discovery of India','Jawaharlal Nehru','9780143031031','History',4],
     ['English Grammar in Use','Raymond Murphy','9781108457651','Reference',8],['AI for Students','Khan Sir\'s AI Academy','-','Computer',15],
-    ['Hindi Vyakaran','Vyakaran Prakashan','-','Reference',6],['General Knowledge 2026','Arihant','-','GK',9],
+    ['Hindi Grammar','Grammar Publications','-','Reference',6],['General Knowledge 2026','Arihant','-','GK',9],
   ].map((b, i) => ({ id:'bk_' + (i + 1), title:b[0], author:b[1], isbn:b[2], category:b[3], copies:b[4], available:b[4] }));
   const issues = [
     { id:'iss_1', bookId:'bk_3', studentId:students[5].id, issueDate: todayStr(-16), dueDate: todayStr(-2), returnDate:'', fine:20, status:'Overdue' },
@@ -155,9 +155,9 @@ function seed() {
   ];
   issues.forEach(is => { const b = books.find(x => x.id === is.bookId); if (b) b.available = Math.max(0, b.available - 1); });
   const notices = [
-    { id:'nt_1', title:'Parent-Teacher Meeting', body:'Is Saturday ko PTM hai. Sab parents subah 9 baje aayein.', audience:'Parents', date:t },
-    { id:'nt_2', title:'Unit Test 2 Schedule', body:'Class 10 ka Unit Test 2 jald shuru hoga. Timetable class teacher se lein.', audience:'Students', date: todayStr(-1) },
-    { id:'nt_3', title:'AI Workshop', body:'Khan Sir\'s AI Academy ki taraf se students ke liye free AI workshop.', audience:'All', date: todayStr(-3) },
+    { id:'nt_1', title:'Parent-Teacher Meeting', body:'PTM is this Saturday. All parents are requested to come at 9 AM.', audience:'Parents', date:t },
+    { id:'nt_2', title:'Unit Test 2 Schedule', body:'Class 10 Unit Test 2 will start soon. Please collect the timetable from your class teacher.', audience:'Students', date: todayStr(-1) },
+    { id:'nt_3', title:'AI Workshop', body:'Free AI workshop for students by Khan Sir\'s AI Academy.', audience:'All', date: todayStr(-3) },
   ];
   const payroll = staff.map((s, i) => ({ id:'pr_' + (i + 1), staffId:s.id, month:t.slice(0,7), base:s.salary,
     allowances:2000, deductions:1000, net:s.salary + 1000, status: i % 3 === 0 ? 'Paid' : 'Pending', date:t }));
@@ -178,17 +178,43 @@ function seed() {
     users, students, staff, enquiries, feeHeads, feeDues, payments, expenses, attendance,
     timetable, exams, marks, homework, onlineClasses, routes, books, issues, notices,
     messages: [{ id:'msg_1', channel:'WhatsApp', template:'Fee Reminder', recipientGroup:'Parents — Pending Fees',
-      body:'Assalamualaikum, is mahine ki fees pending hai. Kripya jald jama karein. — Khan Sir\'s AI Academy', date:t, status:'Queued (API not connected)' }],
+      body:'Dear Parent, this month\'s fee is pending. Please pay at the earliest. — Khan Sir\'s AI Academy', date:t, status:'Queued (API not connected)' }],
     payroll, receiptSeq: rcpt
   };
 }
 
 // ---------- db ----------
 let db;
+// One-time migration: translate old Hindi seed text in an existing DB to English.
+const SEED_TRANSLATIONS = {
+  'Notebook me solve karke lao': 'Solve in your notebook',
+  'Light chapter ke diagram banao': 'Draw diagrams from the Light chapter',
+  'Path 7 ke prashn-uttar': 'Chapter 7 questions and answers',
+  'Is Saturday ko PTM hai. Sab parents subah 9 baje aayein.': 'PTM is this Saturday. All parents are requested to come at 9 AM.',
+  'Class 10 ka Unit Test 2 jald shuru hoga. Timetable class teacher se lein.': 'Class 10 Unit Test 2 will start soon. Please collect the timetable from your class teacher.',
+  'Khan Sir\'s AI Academy ki taraf se students ke liye free AI workshop.': 'Free AI workshop for students by Khan Sir\'s AI Academy.',
+  'Assalamualaikum, is mahine ki fees pending hai. Kripya jald jama karein. — Khan Sir\'s AI Academy': 'Dear Parent, this month\'s fee is pending. Please pay at the earliest. — Khan Sir\'s AI Academy'
+};
+function translateSeedText(node) {
+  if (Array.isArray(node)) return node.some(translateSeedText);
+  if (node && typeof node === 'object') {
+    let changed = false;
+    for (const k of Object.keys(node)) {
+      if (typeof node[k] === 'string' && SEED_TRANSLATIONS[node[k]]) { node[k] = SEED_TRANSLATIONS[node[k]]; changed = true; }
+      else if (translateSeedText(node[k])) changed = true;
+    }
+    return changed;
+  }
+  return false;
+}
 function loadDb() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
   if (fs.existsSync(DB_FILE)) {
-    try { db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8')); return; } catch (e) { console.error('db parse error, reseeding', e.message); }
+    try {
+      db = JSON.parse(fs.readFileSync(DB_FILE, 'utf8'));
+      if (translateSeedText(db)) saveDb();
+      return;
+    } catch (e) { console.error('db parse error, reseeding', e.message); }
   }
   db = seed(); saveDb();
 }
@@ -284,12 +310,12 @@ function genie(qRaw) {
   const stuName = (id) => (db.students.find(s => s.id === id) || {}).name || id;
   if (has('collection', 'aaj kitna paisa', 'aaj ki fees', 'today collection', 'jama hua')) {
     const c = collectionOn(t);
-    return { answer: `Aaj (${t}) ki collection: Fees ${money(c.fees)} + Penalty ${money(c.penalty)} = Total ${money(c.total)} (${c.count} transactions).`,
+    return { answer: `Today's collection (${t}): Fees ${money(c.fees)} + Penalty ${money(c.penalty)} = Total ${money(c.total)} (${c.count} transactions).`,
       data: c.payments.map(p => ({ Student: stuName(p.studentId), Amount: money(p.amount + (p.penalty || 0)), Mode: p.mode, Receipt: p.receiptNo })) };
   }
   if (has('defaulter', 'pending fees wale', 'fees baki wale', 'kis kis ki fees')) {
     const f = feeSummary();
-    return { answer: `${f.pendingCount} students ki fees pending hai, total ${money(f.pendingAmount)}. Top defaulters:`,
+    return { answer: `${f.pendingCount} students have pending fees, total ${money(f.pendingAmount)}. Top defaulters:`,
       data: f.defaulters.slice(0, 10).map(x => ({ Student: x.student.name, Class: x.student.className + '-' + x.student.section, Balance: money(x.balance), 'Parent Phone': x.student.parentPhone })) };
   }
   if (has('pending', 'baki fees', 'total fees', 'fees kitni')) {
@@ -298,43 +324,43 @@ function genie(qRaw) {
   }
   if (has('attendance', 'hazri', 'present kitne', 'absent')) {
     const a = attendanceOn(t), s = attendanceOn(t, 'staff');
-    return { answer: `Aaj students: Present ${a.present}, Absent ${a.absent}, Late ${a.late} (total ${a.total}). Staff: Present ${s.present}/${s.total}.` };
+    return { answer: `Students today: Present ${a.present}, Absent ${a.absent}, Late ${a.late} (total ${a.total}). Staff: Present ${s.present}/${s.total}.` };
   }
   if (has('class wise', 'class-wise', 'har class', 'class me kitne')) {
     const cw = {}; db.students.forEach(s => { cw['Class ' + s.className + '-' + s.section] = (cw['Class ' + s.className + '-' + s.section] || 0) + 1; });
     return { answer: 'Class-wise students:', data: Object.entries(cw).sort().map(([k, v]) => ({ Class: k, Students: v })) };
   }
-  if (has('total student', 'kitne student', 'students kitne', 'bachche kitne')) {
-    return { answer: `Total ${db.students.length} students hain. Class-wise poochho to detail dunga.` };
+  if (has('total student', 'how many students', 'kitne student', 'students kitne', 'bachche kitne')) {
+    return { answer: `There are ${db.students.length} students in total. Ask "class-wise students" for the breakdown.` };
   }
   if (has('teacher', 'staff kitne', 'kitne teacher')) {
-    return { answer: `Total staff ${db.staff.length}, jinme teachers ${db.staff.filter(s => s.dept === 'Teacher').length} hain.`,
+    return { answer: `There are ${db.staff.length} staff members in total, including ${db.staff.filter(s => s.dept === 'Teacher').length} teachers.`,
       data: db.staff.map(s => ({ Name: s.name, Role: s.designation, Subject: s.subject || '-' })) };
   }
   if (has('transport', 'bus', 'route')) {
-    return { answer: `${db.routes.length} transport routes hain. GPS live tracking device connect karne par milegi.`,
+    return { answer: `There are ${db.routes.length} transport routes. Live GPS tracking will be available once a GPS device is connected.`,
       data: db.routes.map(r => ({ Route: r.name, Bus: r.busNo, Driver: r.driver,
         Students: db.students.filter(s => s.transportRouteId === r.id).length })) };
   }
   if (has('library', 'book', 'kitab', 'overdue')) {
     const overdue = db.issues.filter(i => i.status === 'Overdue');
-    return { answer: `Library me ${db.books.length} titles (${db.books.reduce((a, b) => a + b.copies, 0)} copies), issued ${db.issues.filter(i => i.status !== 'Returned').length}, overdue ${overdue.length}.`,
+    return { answer: `The library has ${db.books.length} titles (${db.books.reduce((a, b) => a + b.copies, 0)} copies), issued ${db.issues.filter(i => i.status !== 'Returned').length}, overdue ${overdue.length}.`,
       data: overdue.map(i => ({ Book: (db.books.find(b => b.id === i.bookId) || {}).title, Student: stuName(i.studentId), 'Due Date': i.dueDate, Fine: money(i.fine) })) };
   }
   if (has('exam', 'pariksha', 'test kab')) {
     const ex = db.exams.filter(e => e.date >= t).sort((a, b) => a.date.localeCompare(b.date));
-    return { answer: ex.length ? 'Upcoming exams:' : 'Koi upcoming exam nahi hai.',
+    return { answer: ex.length ? 'Upcoming exams:' : 'There are no upcoming exams.',
       data: ex.map(e => ({ Exam: e.name, Class: e.className, Subject: e.subject, Date: e.date })) };
   }
   if (has('admission', 'enquiry', 'enquiries', 'naye admission')) {
     const list = [...db.enquiries].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
-    return { answer: `Total ${db.enquiries.length} enquiries, ${db.enquiries.filter(e => e.status === 'New').length} new hain. Recent:`,
+    return { answer: `There are ${db.enquiries.length} enquiries in total, ${db.enquiries.filter(e => e.status === 'New').length} of them new. Recent:`,
       data: list.map(e => ({ Student: e.studentName, Class: e.className, Status: e.status, Date: e.date, Source: e.source })) };
   }
   if (has('homework', 'ghar ka kaam')) {
     const hw = db.homework.filter(h => h.date === t);
     const list = hw.length ? hw : [...db.homework].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
-    return { answer: hw.length ? 'Aaj ka homework:' : 'Aaj homework nahi diya gaya, recent homework:',
+    return { answer: hw.length ? "Today's homework:" : 'No homework was assigned today. Recent homework:',
       data: list.map(h => ({ Class: h.className + '-' + h.section, Subject: h.subject, Homework: h.title, 'Due Date': h.dueDate })) };
   }
   if (has('expense', 'kharcha', 'kharch')) {
@@ -353,7 +379,7 @@ function genie(qRaw) {
     const pct = att.length ? Math.round(att.filter(a => a.status !== 'Absent').length / att.length * 100) : 0;
     return { answer: `${found.name} — Class ${found.className}-${found.section}, Roll ${found.roll}. Fees status: ${due ? due.status : '-'}, balance ${due ? money(due.amount + (due.penalty || 0) - (due.paidAmount || 0)) : '-'}. Attendance ${pct}%. Parent: ${found.parentName} (${found.parentPhone}).` };
   }
-  return { answer: 'Samajh nahi aaya. Ye poochh sakte ho: "aaj ki collection", "pending fees", "defaulters list", "aaj attendance kitni", "total students", "class wise students", "kitne teachers", "transport routes", "library overdue", "upcoming exams", "recent enquiries", "aaj ka homework".' };
+  return { answer: 'Sorry, I did not understand that. You can ask: "today\'s collection", "pending fees", "defaulters list", "today\'s attendance", "total students", "class-wise students", "how many teachers", "transport routes", "library overdue", "upcoming exams", "recent enquiries", "today\'s homework".' };
 }
 
 // ---------- http ----------
@@ -384,7 +410,7 @@ async function handleApi(req, res, url) {
       user = db.users.find(u => u.email.toLowerCase() === String(body.email || '').toLowerCase());
       if (user && !verifyPassword(body.password || '', user)) user = null;
     }
-    if (!user) return sendJson(res, 401, { error: 'Galat email ya password' });
+    if (!user) return sendJson(res, 401, { error: 'Incorrect email or password' });
     const token = crypto.randomBytes(24).toString('hex');
     sessions.set(token, { userId: user.id, exp: Date.now() + 7 * 86400000 });
     return sendJson(res, 200, { user: publicUser(user), settings: db.settings },
@@ -406,7 +432,7 @@ async function handleApi(req, res, url) {
   if (parts[1] === 'settings') {
     if (method === 'GET') return sendJson(res, 200, db.settings);
     if (method === 'PUT') {
-      if (user.role !== 'admin') return sendJson(res, 403, { error: 'Sirf admin settings badal sakta hai' });
+      if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only the admin can change settings' });
       const body = await readBody(req);
       ['schoolName','tagline','theme','academicYear','logoText'].forEach(k => { if (body[k] !== undefined) db.settings[k] = String(body[k]); });
       saveDb(); return sendJson(res, 200, db.settings);
@@ -422,12 +448,12 @@ async function handleApi(req, res, url) {
     });
   }
   if (parts[1] === 'fees' && parts[2] === 'collect' && method === 'POST') {
-    if (!canWrite(user, 'payments')) return sendJson(res, 403, { error: 'Fees collect karne ki permission nahi hai' });
+    if (!canWrite(user, 'payments')) return sendJson(res, 403, { error: 'You do not have permission to collect fees' });
     const body = await readBody(req);
     const student = db.students.find(s => s.id === body.studentId);
-    if (!student) return sendJson(res, 404, { error: 'Student nahi mila' });
+    if (!student) return sendJson(res, 404, { error: 'Student not found' });
     const amount = Number(body.amount) || 0, penalty = Number(body.penalty) || 0;
-    if (amount <= 0) return sendJson(res, 400, { error: 'Amount sahi daalo' });
+    if (amount <= 0) return sendJson(res, 400, { error: 'Please enter a valid amount' });
     const payment = { id: uid('pay'), studentId: student.id, amount, penalty, mode: body.mode || 'UPI',
       date: body.date || todayStr(0), receiptNo: 'RCPT-' + (db.receiptSeq++), head: body.head || 'Monthly Fee', note: body.note || '' };
     db.payments.push(payment);
@@ -448,7 +474,7 @@ async function handleApi(req, res, url) {
         className: x.student.className, section: x.student.section, parentPhone: x.student.parentPhone, balance: x.balance, dueDate: x.due.dueDate })) });
   }
   if (parts[1] === 'attendance' && parts[2] === 'bulk' && method === 'POST') {
-    if (!canWrite(user, 'attendance')) return sendJson(res, 403, { error: 'Attendance mark karne ki permission nahi hai' });
+    if (!canWrite(user, 'attendance')) return sendJson(res, 403, { error: 'You do not have permission to mark attendance' });
     const body = await readBody(req);
     const date = body.date || todayStr(0), type = body.type || 'student';
     let saved = 0;
@@ -467,9 +493,9 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { saved, summary: attendanceOn(date, type) });
   }
   if (parts[1] === 'enquiries' && parts[3] === 'convert' && method === 'POST') {
-    if (!canWrite(user, 'enquiries')) return sendJson(res, 403, { error: 'Permission nahi hai' });
+    if (!canWrite(user, 'enquiries')) return sendJson(res, 403, { error: 'You do not have permission' });
     const enq = db.enquiries.find(e => e.id === parts[2]);
-    if (!enq) return sendJson(res, 404, { error: 'Enquiry nahi mili' });
+    if (!enq) return sendJson(res, 404, { error: 'Enquiry not found' });
     const body = await readBody(req);
     const student = { id: uid('stu'), admissionNo: 'KS2026' + (2000 + db.students.length),
       name: enq.studentName, className: body.className || enq.className, section: body.section || 'A',
@@ -486,12 +512,12 @@ async function handleApi(req, res, url) {
     return sendJson(res, 201, { student, enquiry: enq });
   }
   if (parts[1] === 'library' && (parts[2] === 'issue' || parts[2] === 'return') && method === 'POST') {
-    if (!canWrite(user, 'issues') && user.role !== 'teacher') return sendJson(res, 403, { error: 'Permission nahi hai' });
+    if (!canWrite(user, 'issues') && user.role !== 'teacher') return sendJson(res, 403, { error: 'You do not have permission' });
     const body = await readBody(req);
     if (parts[2] === 'issue') {
       const book = db.books.find(b => b.id === body.bookId);
-      if (!book) return sendJson(res, 404, { error: 'Book nahi mili' });
-      if (book.available <= 0) return sendJson(res, 400, { error: 'Book available nahi hai' });
+      if (!book) return sendJson(res, 404, { error: 'Book not found' });
+      if (book.available <= 0) return sendJson(res, 400, { error: 'This book is not available' });
       book.available--;
       const issue = { id: uid('iss'), bookId: book.id, studentId: body.studentId, issueDate: todayStr(0),
         dueDate: body.dueDate || todayStr(14), returnDate: '', fine: 0, status: 'Issued' };
@@ -499,7 +525,7 @@ async function handleApi(req, res, url) {
       return sendJson(res, 201, issue);
     }
     const issue = db.issues.find(i => i.id === body.issueId);
-    if (!issue) return sendJson(res, 404, { error: 'Issue record nahi mila' });
+    if (!issue) return sendJson(res, 404, { error: 'Issue record not found' });
     issue.status = 'Returned'; issue.returnDate = todayStr(0);
     if (body.fine !== undefined) issue.fine = Number(body.fine) || 0;
     const book = db.books.find(b => b.id === issue.bookId);
@@ -508,7 +534,7 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, issue);
   }
   if (parts[1] === 'messages' && parts[2] === 'send' && method === 'POST') {
-    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Sirf admin message bhej sakta hai' });
+    if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only the admin can send messages' });
     const body = await readBody(req);
     const msg = { id: uid('msg'), channel: body.channel || 'WhatsApp', template: body.template || 'General',
       recipientGroup: body.recipientGroup || 'All Parents', body: body.body || '', date: todayStr(0),
@@ -526,9 +552,9 @@ async function handleApi(req, res, url) {
   }
   if (parts[1] === 'reportcard' && parts[2]) {
     const student = db.students.find(s => s.id === parts[2]);
-    if (!student) return sendJson(res, 404, { error: 'Student nahi mila' });
+    if (!student) return sendJson(res, 404, { error: 'Student not found' });
     if ((user.role === 'parent' || user.role === 'student') && user.linkedStudentId !== student.id)
-      return sendJson(res, 403, { error: 'Sirf apna report card dekh sakte ho' });
+      return sendJson(res, 403, { error: 'You can only view your own report card' });
     const examName = url.searchParams.get('exam') || 'Unit Test 1';
     const rows = db.marks.filter(m => m.studentId === student.id && m.examName === examName);
     const total = rows.reduce((a, m) => a + m.marks, 0), max = rows.reduce((a, m) => a + m.maxMarks, 0);
@@ -546,15 +572,15 @@ async function handleApi(req, res, url) {
     }
     if (method === 'GET' && parts[2]) {
       const item = visibleList(user, resource, db[resource]).find(x => x.id === parts[2]);
-      if (!item) return sendJson(res, 404, { error: 'Nahi mila' });
+      if (!item) return sendJson(res, 404, { error: 'Not found' });
       return sendJson(res, 200, resource === 'users' ? publicUser(item) : item);
     }
-    if (!canWrite(user, resource)) return sendJson(res, 403, { error: 'Is kaam ki permission nahi hai' });
+    if (!canWrite(user, resource)) return sendJson(res, 403, { error: 'You do not have permission to do this' });
     const body = await readBody(req);
     if (method === 'POST') {
       const item = { ...body, id: uid(resource.slice(0, 3)) };
       if (resource === 'users') {
-        if (!body.email || !body.password) return sendJson(res, 400, { error: 'Email aur password zaroori hai' });
+        if (!body.email || !body.password) return sendJson(res, 400, { error: 'Email and password are required' });
         const { salt, hash } = hashPassword(body.password);
         delete item.password; item.salt = salt; item.passwordHash = hash;
       }
@@ -564,7 +590,7 @@ async function handleApi(req, res, url) {
       return sendJson(res, 201, resource === 'users' ? publicUser(item) : item);
     }
     const idx = db[resource].findIndex(x => x.id === parts[2]);
-    if (idx < 0) return sendJson(res, 404, { error: 'Nahi mila' });
+    if (idx < 0) return sendJson(res, 404, { error: 'Not found' });
     if (method === 'PUT') {
       const { id, password, ...rest } = body;
       Object.assign(db[resource][idx], rest);
@@ -584,7 +610,7 @@ async function handleApi(req, res, url) {
       return sendJson(res, 200, { ok: true });
     }
   }
-  return sendJson(res, 404, { error: 'API nahi mili' });
+  return sendJson(res, 404, { error: 'API not found' });
 }
 
 const server = http.createServer(async (req, res) => {

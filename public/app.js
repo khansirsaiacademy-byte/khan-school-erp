@@ -24,7 +24,7 @@ function badge(status) {
   return `<span class="badge ${cls}">${esc(s)}</span>`;
 }
 function table(headers, rows) {
-  if (!rows.length) return '<p style="color:var(--muted)">Koi record nahi hai.</p>';
+  if (!rows.length) return '<p style="color:var(--muted)">No records found.</p>';
   return `<div class="tbl-wrap"><table><thead><tr>${headers.map(h => `<th>${h}</th>`).join('')}</tr></thead>
     <tbody>${rows.join('')}</tbody></table></div>`;
 }
@@ -48,7 +48,7 @@ function openForm(title, fields, values, onSubmit) {
   }).join('');
   openModal(title, `<form id="modal-form"><div class="form-grid">${inputs}</div>
     <div class="modal-actions"><button type="button" class="btn ghost" onclick="closeModal()">Cancel</button>
-    <button class="btn gold" type="submit">Save Karo</button></div></form>`);
+    <button class="btn gold" type="submit">Save</button></div></form>`);
   $('#modal-form').onsubmit = async (e) => {
     e.preventDefault();
     const out = {};
@@ -59,11 +59,11 @@ function openForm(title, fields, values, onSubmit) {
 async function crudSave(resource, id, data, refresh) {
   if (id) await api('/api/' + resource + '/' + id, { method: 'PUT', body: data });
   else await api('/api/' + resource, { method: 'POST', body: data });
-  toast('Save ho gaya ✓'); refresh();
+  toast('Saved ✓'); refresh();
 }
 async function crudDelete(resource, id, refresh) {
-  if (!confirm('Pakka delete karna hai?')) return;
-  try { await api('/api/' + resource + '/' + id, { method: 'DELETE' }); toast('Delete ho gaya'); refresh(); }
+  if (!confirm('Are you sure you want to delete this?')) return;
+  try { await api('/api/' + resource + '/' + id, { method: 'DELETE' }); toast('Deleted'); refresh(); }
   catch (e) { toast(e.message); }
 }
 const actionBtns = (resource, id, editFn, refreshName) => canWrite(resource) || isAdmin()
@@ -75,18 +75,18 @@ function renderLogin() {
   document.title = "Khan Sir's AI Academy — School ERP";
   $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
     <img class="logo" src="/logo.jpg" alt="Khan Sir's AI Academy">
-    <h1>Khan Sir's AI Academy</h1><p class="sub">School ERP — AI Powered<br>Demo login ke liye role choose karo, ya email se login karo</p>
+    <h1>Khan Sir's AI Academy</h1><p class="sub">School ERP — AI Powered<br>Choose a role for demo login, or log in with your email</p>
     <div class="demo-grid">
-      <button class="demo-btn" onclick="demoLogin('admin')">👑 Admin<small>Poora control</small></button>
+      <button class="demo-btn" onclick="demoLogin('admin')">👑 Admin<small>Full control</small></button>
       <button class="demo-btn" onclick="demoLogin('teacher')">👩‍🏫 Teacher<small>Class + attendance</small></button>
-      <button class="demo-btn" onclick="demoLogin('parent')">👨‍👩‍👧 Parent<small>Bachche ki fees/report</small></button>
+      <button class="demo-btn" onclick="demoLogin('parent')">👨‍👩‍👧 Parent<small>Child's fees & report</small></button>
       <button class="demo-btn" onclick="demoLogin('student')">🎓 Student<small>Homework + report card</small></button>
     </div>
-    <div class="divider">— ya email + password —</div>
+    <div class="divider">— or email + password —</div>
     <form id="login-form">
       <div class="field"><label>Email</label><input id="li-email" type="email" placeholder="admin@khansirai.cloud" required></div>
       <div class="field"><label>Password</label><input id="li-pass" type="password" required></div>
-      <button class="btn gold" style="width:100%;padding:12px" type="submit">Login Karo</button>
+      <button class="btn gold" style="width:100%;padding:12px" type="submit">Log In</button>
     </form></div></div>`;
   $('#login-form').onsubmit = async (e) => { e.preventDefault();
     try { const d = await api('/api/login', { method: 'POST', body: { email: $('#li-email').value, password: $('#li-pass').value } });
@@ -152,7 +152,7 @@ function go(view) {
   const item = NAV.find(n => n[0] === view);
   $('#view-title').textContent = item ? item[1] + ' ' + item[2] : '';
   const sb = $('#sidebar'); if (sb) sb.classList.remove('open');
-  $('#view').innerHTML = '<p style="color:var(--muted)">Load ho raha hai...</p>';
+  $('#view').innerHTML = '<p style="color:var(--muted)">Loading...</p>';
   VIEWS[view]().catch(e => { $('#view').innerHTML = `<div class="panel">⚠️ ${esc(e.message)}</div>`; });
 }
 let searchTimer;
@@ -166,7 +166,7 @@ function globalSearch(q) {
       ...d.students.map(s => `<div onclick="go('students')">🎓 ${esc(s.name)} — Class ${esc(s.className)}-${esc(s.section)} (${esc(s.admissionNo)})</div>`),
       ...d.staff.map(s => `<div onclick="go('hr')">👤 ${esc(s.name)} — ${esc(s.designation)}</div>`),
       ...d.books.map(b => `<div onclick="go('library')">📖 ${esc(b.title)} — ${esc(b.author)}</div>`)];
-    box.innerHTML = rows.length ? `<div class="search-results">${rows.join('')}</div>` : '<div class="search-results"><div>Kuch nahi mila</div></div>';
+    box.innerHTML = rows.length ? `<div class="search-results">${rows.join('')}</div>` : '<div class="search-results"><div>No results found</div></div>';
   }, 300);
 }
 
@@ -184,8 +184,8 @@ async function viewDashboard() {
         <div class="stat"><div class="n">${d.upcomingExams.length}</div><div class="l">Upcoming Exams</div></div>
       </div>
       <div class="grid2">
-        <div class="panel"><h3>📢 Notices</h3>${d.notices.map(n => `<p style="margin-bottom:10px"><b>${esc(n.title)}</b><br><span style="color:var(--muted)">${esc(n.body)}</span></p>`).join('') || 'Koi notice nahi'}</div>
-        <div class="panel"><h3>📚 Homework</h3>${hw.slice(0, 5).map(h => `<p style="margin-bottom:10px"><b>${esc(h.subject)}</b> — ${esc(h.title)}<br><span style="color:var(--muted)">Due: ${esc(h.dueDate)}</span></p>`).join('') || 'Homework nahi hai'}</div>
+        <div class="panel"><h3>📢 Notices</h3>${d.notices.map(n => `<p style="margin-bottom:10px"><b>${esc(n.title)}</b><br><span style="color:var(--muted)">${esc(n.body)}</span></p>`).join('') || 'No notices yet'}</div>
+        <div class="panel"><h3>📚 Homework</h3>${hw.slice(0, 5).map(h => `<p style="margin-bottom:10px"><b>${esc(h.subject)}</b> — ${esc(h.title)}<br><span style="color:var(--muted)">Due: ${esc(h.dueDate)}</span></p>`).join('') || 'No homework yet'}</div>
       </div>`;
     return;
   }
@@ -196,14 +196,14 @@ async function viewDashboard() {
       <div class="stat"><div class="n">${d.stats.teachers}</div><div class="l">👩‍🏫 Teachers</div></div>
       <div class="stat"><div class="n">${d.stats.parents}</div><div class="l">👨‍👩‍👧 Parents</div></div>
       <div class="stat"><div class="n">${d.stats.admins}</div><div class="l">👑 Admins</div></div>
-      <div class="stat"><div class="n">${d.todayAttendance.present}/${d.todayAttendance.total}</div><div class="l">✅ Aaj Present (Absent ${d.todayAttendance.absent}, Late ${d.todayAttendance.late})</div></div>
-      <div class="stat"><div class="n">${money(d.todayCollection.total)}</div><div class="l">💰 Aaj ki Collection (${d.todayCollection.count} payments)</div></div>
+      <div class="stat"><div class="n">${d.todayAttendance.present}/${d.todayAttendance.total}</div><div class="l">✅ Present Today (Absent ${d.todayAttendance.absent}, Late ${d.todayAttendance.late})</div></div>
+      <div class="stat"><div class="n">${money(d.todayCollection.total)}</div><div class="l">💰 Today's Collection (${d.todayCollection.count} payments)</div></div>
       <div class="stat"><div class="n">${money(d.pendingFees.amount)}</div><div class="l">⏳ Pending Fees (${d.pendingFees.count} students)</div></div>
       <div class="stat"><div class="n">${d.enquiriesNew}</div><div class="l">📝 New Enquiries</div></div>
     </div>
-    <div class="genie-box"><h3>✨ AI Genie — plain language me poochho</h3>
-      <p style="opacity:.85;font-size:13.5px">Reports kholne ki zaroorat nahi, bas sawal likho.</p>
-      <div class="chips">${['Aaj ki collection kitni hai?','Pending fees kitni hai?','Defaulters list dikhao','Aaj attendance kitni hai?','Class wise students','Upcoming exams']
+    <div class="genie-box"><h3>✨ AI Genie — ask in plain language</h3>
+      <p style="opacity:.85;font-size:13.5px">No need to open reports — just type your question.</p>
+      <div class="chips">${['What is today\'s collection?','How much fee is pending?','Show defaulters list','What is today\'s attendance?','Class-wise students','Upcoming exams']
         .map(q => `<button class="chip" onclick="go('genie');setTimeout(()=>askGenie('${q}'),350)">${q}</button>`).join('')}</div>
     </div>
     <div class="grid2">
@@ -227,13 +227,13 @@ const genieHistory = [];
 async function viewGenie() {
   $('#view').innerHTML = `
     <div class="genie-box"><h3>✨ AI Genie</h3>
-      <p style="opacity:.85;font-size:13.5px">Hindi ya English me poochho — jawab live school data se aayega.</p>
-      <div class="chips">${['Aaj ki collection','Pending fees','Defaulters list','Aaj attendance kitni','Total students','Class wise students','Kitne teachers hain','Transport routes','Library overdue','Upcoming exams','Recent enquiries','Aaj ka homework']
+      <p style="opacity:.85;font-size:13.5px">Ask a question — answers come from live school data. You can ask in Hindi too.</p>
+      <div class="chips">${['Today\'s collection','Pending fees','Defaulters list','Today\'s attendance','Total students','Class-wise students','How many teachers','Transport routes','Library overdue','Upcoming exams','Recent enquiries','Today\'s homework']
         .map(q => `<button class="chip" onclick="askGenie('${q}')">${q}</button>`).join('')}</div>
-      <form class="genie-input" id="genie-form"><input id="genie-q" placeholder="Jaise: aaj ki collection kitni hai?">
-      <button class="btn gold" type="submit">Poochho</button></form>
+      <form class="genie-input" id="genie-form"><input id="genie-q" placeholder="e.g. What is today's collection?">
+      <button class="btn gold" type="submit">Ask</button></form>
     </div>
-    <div class="chat" id="genie-chat">${genieHistory.map(m => msgHtml(m)).join('') || '<p style="color:var(--muted)">Upar chip dabao ya sawal likho.</p>'}</div>`;
+    <div class="chat" id="genie-chat">${genieHistory.map(m => msgHtml(m)).join('') || '<p style="color:var(--muted)">Tap a suggestion above or type your question.</p>'}</div>`;
   $('#genie-form').onsubmit = (e) => { e.preventDefault(); const q = $('#genie-q').value.trim(); if (q) askGenie(q); };
 }
 function msgHtml(m) {
@@ -248,7 +248,7 @@ function msgHtml(m) {
 async function askGenie(q) {
   genieHistory.push({ role: 'user', text: q });
   const chat = $('#genie-chat');
-  if (chat) { chat.innerHTML = genieHistory.map(m => msgHtml(m)).join('') + '<div class="msg bot">Soch raha hu...</div>'; }
+  if (chat) { chat.innerHTML = genieHistory.map(m => msgHtml(m)).join('') + '<div class="msg bot">Thinking...</div>'; }
   try {
     const d = await api('/api/genie', { method: 'POST', body: { question: q } });
     genieHistory.push({ role: 'bot', text: d.answer, data: d.data });
@@ -266,19 +266,19 @@ async function viewAdmissions() {
     <div class="cards">${['New','Contacted','Visit','Admitted','Rejected'].map(s =>
       `<div class="stat"><div class="n">${counts[s] || 0}</div><div class="l">${s}</div></div>`).join('')}</div>
     <div class="panel"><div class="toolbar"><h3 style="margin:0">Enquiry Pipeline</h3><div class="spacer"></div>
-      <button class="btn gold" onclick="enquiryForm()">+ Nayi Enquiry</button></div>
+      <button class="btn gold" onclick="enquiryForm()">+ New Enquiry</button></div>
     ${table(['Student','Parent','Phone','Class','Source','Date','Status','Action'],
       enqCache.map(e => `<tr><td><b>${esc(e.studentName)}</b></td><td>${esc(e.parentName)}</td><td>${esc(e.phone)}</td>
         <td>${esc(e.className)}</td><td>${esc(e.source)}</td><td>${esc(e.date)}</td>
         <td><select onchange="enquiryStatus('${e.id}',this.value)" style="width:auto;padding:5px">
           ${['New','Contacted','Visit','Admitted','Rejected'].map(s => `<option ${s === e.status ? 'selected' : ''}>${s}</option>`).join('')}</select></td>
-        <td>${e.status !== 'Admitted' ? `<button class="btn small green" onclick="convertEnquiry('${e.id}')">Student Banao</button>` : badge('Admitted')}
+        <td>${e.status !== 'Admitted' ? `<button class="btn small green" onclick="convertEnquiry('${e.id}')">Admit as Student</button>` : badge('Admitted')}
         ${actionBtns('enquiries', e.id, 'enquiryForm', 'viewAdmissions')}</td></tr>`))}
     </div>`;
 }
 function enquiryForm(id) {
   const e = enqCache.find(x => x.id === id) || { status: 'New', date: today(), source: 'Walk-in' };
-  openForm(id ? 'Enquiry Edit' : 'Nayi Enquiry', [
+  openForm(id ? 'Edit Enquiry' : 'New Enquiry', [
     { k:'studentName', label:'Student Name', required:true }, { k:'parentName', label:'Parent Name' },
     { k:'phone', label:'Phone' }, { k:'className', label:'Class', type:'select', options:['1','2','3','4','5','6','7','8','9','10','11','12'] },
     { k:'source', label:'Source', type:'select', options:['Walk-in','WhatsApp','Phone','Website','Instagram','Referral'] },
@@ -290,9 +290,9 @@ async function enquiryStatus(id, status) {
   await api('/api/enquiries/' + id, { method: 'PUT', body: { status } }); toast('Status update: ' + status); viewAdmissions();
 }
 async function convertEnquiry(id) {
-  if (!confirm('Is enquiry ko student bana dein? Fees due bhi ban jayegi.')) return;
+  if (!confirm('Convert this enquiry into a student? A fee due will also be created.')) return;
   const d = await api('/api/enquiries/' + id + '/convert', { method: 'POST', body: {} });
-  toast('Admission ho gaya: ' + d.student.name + ' (' + d.student.admissionNo + ')'); viewAdmissions();
+  toast('Admission done: ' + d.student.name + ' (' + d.student.admissionNo + ')'); viewAdmissions();
 }
 
 // ---------- students ----------
@@ -314,11 +314,11 @@ async function viewStudents() {
   [stuCache, routeCache] = await Promise.all([api('/api/students'), api('/api/routes')]);
   const classes = [...new Set(stuCache.map(s => s.className))].sort((a, b) => a - b);
   $('#view').innerHTML = `<div class="panel">
-    <div class="toolbar"><input id="stu-q" placeholder="Naam search..." oninput="filterStudents()">
-      <select id="stu-class" onchange="filterStudents()"><option value="">Sab Classes</option>
+    <div class="toolbar"><input id="stu-q" placeholder="Search by name..." oninput="filterStudents()">
+      <select id="stu-class" onchange="filterStudents()"><option value="">All Classes</option>
       ${classes.map(c => `<option value="${c}">Class ${c}</option>`).join('')}</select>
       <div class="spacer"></div><span id="stu-count" style="color:var(--muted)"></span>
-      ${isAdmin() ? '<button class="btn gold" onclick="studentForm()">+ Naya Student</button>' : ''}</div>
+      ${isAdmin() ? '<button class="btn gold" onclick="studentForm()">+ New Student</button>' : ''}</div>
     <div id="stu-table"></div></div>`;
   filterStudents();
 }
@@ -334,7 +334,7 @@ function filterStudents() {
 }
 function studentForm(id) {
   const s = stuCache.find(x => x.id === id) || { section:'A', status:'Active', className:'6' };
-  openForm(id ? 'Student Edit' : 'Naya Student', studentFields(), s,
+  openForm(id ? 'Edit Student' : 'New Student', studentFields(), s,
     (data) => crudSave('students', id, data, viewStudents));
 }
 async function studentProfile(id) {
@@ -348,13 +348,13 @@ async function studentProfile(id) {
       <b>Admission No:</b> ${esc(s.admissionNo)} &nbsp; <b>Class:</b> ${esc(s.className)}-${esc(s.section)} &nbsp; <b>Roll:</b> ${esc(s.roll)}<br>
       <b>Parent:</b> ${esc(s.parentName)} (${esc(s.parentPhone)})<br>
       <b>UDISE:</b> ${esc(s.udise || '-')} &nbsp; <b>DOB:</b> ${esc(s.dob || '-')}<br>
-      <b>Transport:</b> ${route ? esc(route.name) + ' • ' + esc(route.busNo) : 'Nahi hai'}<br>
+      <b>Transport:</b> ${route ? esc(route.name) + ' • ' + esc(route.busNo) : 'Not assigned'}<br>
       <b>Fees:</b> ${due ? badge(due.status) + ' Balance ' + money(due.amount + (due.penalty || 0) - (due.paidAmount || 0)) : '-'}<br>
       <b>Attendance:</b> ${pct}% (${myAtt.length} days recorded)<br>
       <b>Address:</b> ${esc(s.address || '-')}
     </div>
     <div class="modal-actions">
-      <button class="btn ghost" onclick="printIdCard('${s.id}')">🪪 Smart ID Card Print</button>
+      <button class="btn ghost" onclick="printIdCard('${s.id}')">🪪 Print Smart ID Card</button>
       <button class="btn gold" onclick="showReportCard('${s.id}')">🏆 Report Card</button>
     </div>`);
   window._profileStudent = s;
@@ -374,7 +374,7 @@ let attState = { date: today(), type: 'student', className: '' };
 async function viewAttendance() {
   if (ME.role === 'parent' || ME.role === 'student') {
     const att = await api('/api/attendance');
-    $('#view').innerHTML = `<div class="panel"><h3>Meri Attendance</h3>
+    $('#view').innerHTML = `<div class="panel"><h3>My Attendance</h3>
       ${table(['Date','Status'], [...att].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 30)
         .map(a => `<tr><td>${esc(a.date)}</td><td>${badge(a.status)}</td></tr>`))}</div>`;
     return;
@@ -392,7 +392,7 @@ async function viewAttendance() {
         ${classes.map(c => `<option value="${c}" ${c === attState.className ? 'selected' : ''}>Class ${c}</option>`).join('')}</select>
       <input type="date" id="att-date" value="${attState.date}" onchange="attState.date=this.value;loadAttendanceList()">
       <div class="spacer"></div><span id="att-summary" style="font-weight:700"></span>
-      <button class="btn gold" onclick="saveAttendance()">Attendance Save Karo</button>
+      <button class="btn gold" onclick="saveAttendance()">Save Attendance</button>
     </div><div id="att-list"></div></div>
     <div class="panel"><h3>📊 Attendance Report (date-wise)</h3><div id="att-report"></div></div>`;
   window._staffCache = staff;
@@ -410,7 +410,7 @@ async function loadAttendanceList() {
       ${['Present','Absent','Late'].map(st => `<td><input type="radio" name="att_${p.id}" value="${st}" ${cur === st ? 'checked' : ''} style="width:auto"></td>`).join('')}</tr>`; }));
   const list = att.filter(a => a.date === attState.date && a.type === attState.type);
   $('#att-summary').textContent = list.length
-    ? `Present ${list.filter(a => a.status === 'Present').length} • Absent ${list.filter(a => a.status === 'Absent').length} • Late ${list.filter(a => a.status === 'Late').length}` : 'Is date ki attendance abhi mark nahi hui';
+    ? `Present ${list.filter(a => a.status === 'Present').length} • Absent ${list.filter(a => a.status === 'Absent').length} • Late ${list.filter(a => a.status === 'Late').length}` : 'Attendance not marked yet for this date';
 }
 async function saveAttendance() {
   const people = attState.type === 'staff' ? window._staffCache : stuCache.filter(s => s.className === attState.className);
@@ -418,7 +418,7 @@ async function saveAttendance() {
     status: (document.querySelector(`input[name="att_${p.id}"]:checked`) || {}).value || 'Present' }));
   const d = await api('/api/attendance/bulk', { method: 'POST',
     body: { date: attState.date, type: attState.type, className: attState.className, records } });
-  toast(`Attendance save: Present ${d.summary.present}, Absent ${d.summary.absent}, Late ${d.summary.late} ✓`);
+  toast(`Attendance saved: Present ${d.summary.present}, Absent ${d.summary.absent}, Late ${d.summary.late} ✓`);
   loadAttendanceList(); loadAttendanceReport();
 }
 async function loadAttendanceReport() {
@@ -442,12 +442,12 @@ async function viewFees() {
   const stuName = (id) => (students.find(s => s.id === id) || {}).name || id;
   $('#view').innerHTML = `
     <div class="cards">
-      <div class="stat"><div class="n">${money(summary.today.total)}</div><div class="l">💰 Aaj ki Collection (${summary.today.count} payments)</div></div>
+      <div class="stat"><div class="n">${money(summary.today.total)}</div><div class="l">💰 Today's Collection (${summary.today.count} payments)</div></div>
       <div class="stat"><div class="n">${money(summary.totalPaid)}</div><div class="l">✅ Total Collected</div></div>
       <div class="stat"><div class="n">${money(summary.pendingAmount)}</div><div class="l">⏳ Pending (${summary.pendingCount} students)</div></div>
       <div class="stat"><div class="n">${money(summary.totalDue)}</div><div class="l">🧾 Total Demand</div></div>
     </div>
-    ${isAdmin() ? '<div class="toolbar"><button class="btn gold" onclick="collectForm()">💰 Fees Collect Karo</button></div>' : ''}
+    ${isAdmin() ? '<div class="toolbar"><button class="btn gold" onclick="collectForm()">💰 Collect Fees</button></div>' : ''}
     <div class="panel"><h3>⏳ Pending Fees / Defaulters</h3>
       ${table(['Student','Class','Balance','Due Date','Parent Phone'],
         summary.defaulters.map(d => `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.className)}-${esc(d.section)}</td>
@@ -467,14 +467,14 @@ async function viewFees() {
         [...payments].sort((a, b) => b.date.localeCompare(a.date)).map(p => `<tr><td>${esc(p.receiptNo)}</td>
           <td>${esc(stuName(p.studentId))}</td><td>${money(p.amount)}</td><td>${money(p.penalty)}</td>
           <td>${esc(p.mode)}</td><td>${esc(p.date)}</td>
-          <td><button class="btn small ghost" onclick="printReceipt('${p.id}')">Receipt Print</button></td></tr>`))}
+          <td><button class="btn small ghost" onclick="printReceipt('${p.id}')">Print Receipt</button></td></tr>`))}
     </div>
     ${isAdmin() ? `<div class="grid2">
       <div class="panel"><div class="toolbar"><h3 style="margin:0">Fee Structure / Heads</h3><div class="spacer"></div>
         <button class="btn small gold" onclick="feeHeadForm()">+ Head</button></div>
         ${table(['Head','Amount','Frequency',''], heads.map(h => `<tr><td>${esc(h.name)}</td><td>${money(h.amount)}</td>
           <td>${esc(h.frequency)}</td><td>${actionBtns('feeHeads', h.id, 'feeHeadForm', 'viewFees')}</td></tr>`))}</div>
-      <div class="panel"><div class="toolbar"><h3 style="margin:0">Expenses (Kharcha)</h3><div class="spacer"></div>
+      <div class="panel"><div class="toolbar"><h3 style="margin:0">Expenses</h3><div class="spacer"></div>
         <button class="btn small gold" onclick="expenseForm()">+ Expense</button></div>
         ${table(['Title','Category','Amount','Date',''], expenses.map(e => `<tr><td>${esc(e.title)}</td><td>${esc(e.category)}</td>
           <td>${money(e.amount)}</td><td>${esc(e.date)}</td><td>${actionBtns('expenses', e.id, 'expenseForm', 'viewFees')}</td></tr>`))}
@@ -482,7 +482,7 @@ async function viewFees() {
     </div>` : ''}`;
 }
 function collectForm() {
-  openForm('💰 Fees Collect Karo', [
+  openForm('💰 Collect Fees', [
     { k:'studentId', label:'Student', type:'select', full:true,
       options: stuCache.map(s => ({ value:s.id, label:`${s.name} — Class ${s.className}-${s.section}` })) },
     { k:'amount', label:'Amount (₹)', type:'number', required:true },
@@ -492,20 +492,20 @@ function collectForm() {
     { k:'date', label:'Date', type:'date' }, { k:'note', label:'Note', full:true },
   ], { date: today(), penalty: 0 }, async (data) => {
     const d = await api('/api/fees/collect', { method: 'POST', body: data });
-    toast(`Fees mil gayi: ${d.student} ${money(d.payment.amount)} • Receipt ${d.payment.receiptNo} ✓`);
+    toast(`Fee received: ${d.student} ${money(d.payment.amount)} • Receipt ${d.payment.receiptNo} ✓`);
     viewFees();
   });
 }
 function feeHeadForm(id) {
   const h = feeData.heads.find(x => x.id === id) || {};
-  openForm(id ? 'Fee Head Edit' : 'Naya Fee Head', [
+  openForm(id ? 'Edit Fee Head' : 'New Fee Head', [
     { k:'name', label:'Head Name', required:true }, { k:'amount', label:'Amount (₹)', type:'number' },
     { k:'frequency', label:'Frequency', type:'select', options:['Monthly','Term','One-time','Yearly'] },
   ], h, (data) => crudSave('feeHeads', id, data, viewFees));
 }
 function expenseForm(id) {
   const e = feeData.expenses.find(x => x.id === id) || { date: today() };
-  openForm(id ? 'Expense Edit' : 'Naya Expense', [
+  openForm(id ? 'Edit Expense' : 'New Expense', [
     { k:'title', label:'Title', required:true },
     { k:'category', label:'Category', type:'select', options:['Transport','Office','Utilities','Salary','Maintenance','Other'] },
     { k:'amount', label:'Amount (₹)', type:'number' }, { k:'date', label:'Date', type:'date' },
@@ -529,7 +529,7 @@ function printReceipt(id) {
     <b>Head:</b> ${esc(p.head)}<br><b>Mode:</b> ${esc(p.mode)}<br>
     <b>Amount:</b> ${money(p.amount)} &nbsp; <b>Penalty:</b> ${money(p.penalty)}<br>
     <b style="font-size:18px">Total: ${money(p.amount + (p.penalty || 0))}</b></p>
-    <p style="margin-top:20px;color:#666">Shukriya! — ${esc(SETTINGS.schoolName)}</p></div>`);
+    <p style="margin-top:20px;color:#666">Thank you! — ${esc(SETTINGS.schoolName)}</p></div>`);
 }
 
 // ---------- timetable ----------
@@ -546,7 +546,7 @@ async function viewTimetable() {
     <div class="toolbar"><select onchange="ttClass=this.value;viewTimetable()">
       ${classes.map(c => `<option value="${c}" ${c === ttClass ? 'selected' : ''}>Class ${c}</option>`).join('')}</select>
       <div class="spacer"></div>
-      ${canWrite('timetable') ? '<button class="btn gold" onclick="timetableForm()">+ Period Add Karo</button>' : ''}</div>
+      ${canWrite('timetable') ? '<button class="btn gold" onclick="timetableForm()">+ Add Period</button>' : ''}</div>
     ${table(['Day', ...periods.map(p => 'Period ' + p)],
       days.map(d => `<tr><td><b>${d}</b></td>${periods.map(p => `<td>${cell(d, p)}</td>`).join('')}</tr>`))}
     </div>
@@ -558,7 +558,7 @@ async function viewTimetable() {
 }
 function timetableForm(id) {
   const t = ttCache.find(x => x.id === id) || { className: ttClass, section: 'A', day: 'Monday', period: '1' };
-  openForm(id ? 'Period Edit' : 'Naya Period', [
+  openForm(id ? 'Edit Period' : 'New Period', [
     { k:'className', label:'Class', type:'select', options:['1','2','3','4','5','6','7','8','9','10','11','12'] },
     { k:'section', label:'Section', type:'select', options:['A','B','C'] },
     { k:'day', label:'Day', type:'select', options:['Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'] },
@@ -575,14 +575,14 @@ async function viewExams() {
   const examNames = [...new Set(marksCache.map(m => m.examName))];
   $('#view').innerHTML = `
     <div class="panel"><div class="toolbar"><h3 style="margin:0">Exams</h3><div class="spacer"></div>
-      ${canWrite('exams') ? '<button class="btn gold" onclick="examForm()">+ Exam Add Karo</button>' : ''}</div>
+      ${canWrite('exams') ? '<button class="btn gold" onclick="examForm()">+ Add Exam</button>' : ''}</div>
       ${table(['Exam','Class','Subject','Date','Max Marks',''],
         [...examCache].sort((a, b) => a.date.localeCompare(b.date)).map(e => `<tr><td><b>${esc(e.name)}</b></td>
           <td>${esc(e.className)}</td><td>${esc(e.subject)}</td><td>${esc(e.date)}</td><td>${esc(e.maxMarks)}</td>
           <td>${canWrite('exams') ? `<button class="btn small ghost" onclick="marksEntry('${e.id}')">Marks Entry</button>` : ''}
           ${actionBtns('exams', e.id, 'examForm', 'viewExams')}</td></tr>`))}
     </div>
-    <div class="panel"><h3>🏆 Report Card Dekho</h3>
+    <div class="panel"><h3>🏆 View Report Card</h3>
       <div class="toolbar">
         <select id="rc-student" style="min-width:220px">${stuCache.map(s =>
           `<option value="${s.id}">${esc(s.name)} — Class ${esc(s.className)}-${esc(s.section)}</option>`).join('')}</select>
@@ -592,7 +592,7 @@ async function viewExams() {
 }
 function examForm(id) {
   const e = examCache.find(x => x.id === id) || { date: today(), maxMarks: 50 };
-  openForm(id ? 'Exam Edit' : 'Naya Exam', [
+  openForm(id ? 'Edit Exam' : 'New Exam', [
     { k:'name', label:'Exam Name', required:true },
     { k:'className', label:'Class', type:'select', options:['1','2','3','4','5','6','7','8','9','10','11','12'] },
     { k:'subject', label:'Subject' }, { k:'date', label:'Date', type:'date' },
@@ -609,10 +609,10 @@ async function marksEntry(examId) {
     ${students.map(s => `<div style="display:flex;gap:10px;align-items:center;margin-bottom:9px">
       <span style="flex:1">${esc(s.name)} (Roll ${esc(s.roll)})</span>
       <input type="number" id="mark_${s.id}" value="${existing[s.id] ? existing[s.id].marks : ''}" style="width:100px" placeholder="Marks"></div>`).join('')
-      || '<p>Is class me students nahi hain.</p>'}
+      || '<p>There are no students in this class.</p>'}
     </div>
     <div class="modal-actions"><button class="btn ghost" onclick="closeModal()">Cancel</button>
-    <button class="btn gold" onclick="saveMarks('${examId}')">Marks Save Karo</button></div>`);
+    <button class="btn gold" onclick="saveMarks('${examId}')">Save Marks</button></div>`);
 }
 async function saveMarks(examId) {
   const exam = examCache.find(e => e.id === examId);
@@ -626,7 +626,7 @@ async function saveMarks(examId) {
     if (existing) await api('/api/marks/' + existing.id, { method: 'PUT', body: data });
     else await api('/api/marks', { method: 'POST', body: data });
   }
-  closeModal(); toast('Marks save ho gaye ✓'); viewExams();
+  closeModal(); toast('Marks saved ✓'); viewExams();
 }
 async function showReportCard(studentId, examName) {
   const d = await api('/api/reportcard/' + studentId + '?exam=' + encodeURIComponent(examName || 'Unit Test 1'));
@@ -637,10 +637,10 @@ async function showReportCard(studentId, examName) {
     <p style="margin:14px 0"><b>${esc(s.name)}</b> • Class ${esc(s.className)}-${esc(s.section)} • Roll ${esc(s.roll)} • ${esc(s.admissionNo)}</p>
     ${d.rows.length ? table(['Subject','Marks','Max','%'], d.rows.map(r =>
       `<tr><td>${esc(r.subject)}</td><td><b>${r.marks}</b></td><td>${r.maxMarks}</td><td>${Math.round(r.marks / r.maxMarks * 100)}%</td></tr>`))
-      : '<p>Is exam ke marks abhi entry nahi hue.</p>'}
+      : '<p>Marks have not been entered for this exam yet.</p>'}
     <p style="margin-top:14px;font-size:16px"><b>Total: ${d.total}/${d.max} • Percentage: ${d.percentage}% • Grade: ${d.grade}</b></p></div>`;
-  if ($('#rc-area')) $('#rc-area').innerHTML = html + '<div style="text-align:center;margin-top:12px"><button class="btn gold" onclick="printReport()">🖨️ Print Karo</button></div>';
-  else openModal('🏆 Report Card', html + '<div class="modal-actions"><button class="btn gold" onclick="printReport()">🖨️ Print Karo</button></div>');
+  if ($('#rc-area')) $('#rc-area').innerHTML = html + '<div style="text-align:center;margin-top:12px"><button class="btn gold" onclick="printReport()">🖨️ Print</button></div>';
+  else openModal('🏆 Report Card', html + '<div class="modal-actions"><button class="btn gold" onclick="printReport()">🖨️ Print</button></div>');
   window._reportHtml = html;
 }
 function printReport() { printHtml(window._reportHtml || ''); }
@@ -651,7 +651,7 @@ async function viewHomework() {
   [hwCache, ocCache] = await Promise.all([api('/api/homework'), api('/api/onlineClasses')]);
   $('#view').innerHTML = `
     <div class="panel"><div class="toolbar"><h3 style="margin:0">📚 Homework</h3><div class="spacer"></div>
-      ${canWrite('homework') ? '<button class="btn gold" onclick="homeworkForm()">+ Homework Do</button>' : ''}</div>
+      ${canWrite('homework') ? '<button class="btn gold" onclick="homeworkForm()">+ Assign Homework</button>' : ''}</div>
       ${table(['Class','Subject','Homework','Teacher','Date','Due Date',''],
         [...hwCache].sort((a, b) => b.date.localeCompare(a.date)).map(h => `<tr><td>${esc(h.className)}-${esc(h.section)}</td>
           <td>${esc(h.subject)}</td><td><b>${esc(h.title)}</b>${h.description ? '<br><small>' + esc(h.description) + '</small>' : ''}</td>
@@ -663,13 +663,13 @@ async function viewHomework() {
       ${table(['Class','Subject','Topic','Teacher','Date','Time','Join Link',''],
         [...ocCache].sort((a, b) => a.date.localeCompare(b.date)).map(o => `<tr><td>${esc(o.className)}</td><td>${esc(o.subject)}</td>
           <td><b>${esc(o.topic)}</b></td><td>${esc(o.teacher)}</td><td>${esc(o.date)}</td><td>${esc(o.time)}</td>
-          <td><a href="${esc(o.link)}" target="_blank" rel="noopener">Join Karo</a></td>
+          <td><a href="${esc(o.link)}" target="_blank" rel="noopener">Join</a></td>
           <td>${actionBtns('onlineClasses', o.id, 'onlineClassForm', 'viewHomework')}</td></tr>`))}
     </div>`;
 }
 function homeworkForm(id) {
   const h = hwCache.find(x => x.id === id) || { date: today(), dueDate: today(), section: 'A', teacher: ME.name };
-  openForm(id ? 'Homework Edit' : 'Naya Homework', [
+  openForm(id ? 'Edit Homework' : 'New Homework', [
     { k:'className', label:'Class', type:'select', options:['1','2','3','4','5','6','7','8','9','10','11','12'] },
     { k:'section', label:'Section', type:'select', options:['A','B','C'] },
     { k:'subject', label:'Subject' }, { k:'teacher', label:'Teacher' },
@@ -680,7 +680,7 @@ function homeworkForm(id) {
 }
 function onlineClassForm(id) {
   const o = ocCache.find(x => x.id === id) || { date: today(), teacher: ME.name };
-  openForm(id ? 'Online Class Edit' : 'Nayi Online Class', [
+  openForm(id ? 'Edit Online Class' : 'New Online Class', [
     { k:'className', label:'Class', type:'select', options:['1','2','3','4','5','6','7','8','9','10','11','12'] },
     { k:'subject', label:'Subject' }, { k:'topic', label:'Topic', full:true },
     { k:'teacher', label:'Teacher' }, { k:'date', label:'Date', type:'date' },
@@ -693,20 +693,20 @@ async function viewTransport() {
   [routeCache, stuCache] = await Promise.all([api('/api/routes'), api('/api/students')]);
   $('#view').innerHTML = `
     <div class="panel"><div class="toolbar"><h3 style="margin:0">🚌 Routes & Buses</h3><div class="spacer"></div>
-      ${isAdmin() ? '<button class="btn gold" onclick="routeForm()">+ Route Add Karo</button>' : ''}</div>
+      ${isAdmin() ? '<button class="btn gold" onclick="routeForm()">+ Add Route</button>' : ''}</div>
       ${table(['Route','Bus No','Driver','Driver Phone','From','Fee/Month','Students',''],
         routeCache.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.busNo)}</td><td>${esc(r.driver)}</td>
           <td>${esc(r.driverPhone)}</td><td>${esc(r.startPoint)}</td><td>${money(r.fee)}</td>
           <td><b>${stuCache.filter(s => s.transportRouteId === r.id).length}</b></td>
           <td>${isAdmin() ? actionBtns('routes', r.id, 'routeForm', 'viewTransport') : ''}</td></tr>`))}
-      <p style="color:var(--muted);margin-top:12px">📍 Live GPS tracking: bus me GPS device connect karne par yahan live location dikhegi. Abhi device connected nahi hai.</p>
+      <p style="color:var(--muted);margin-top:12px">📍 Live GPS tracking: live bus location will appear here once a GPS device is connected. No device is connected yet.</p>
     </div>
-    ${isAdmin() ? `<div class="panel"><h3>Student ko Route Assign Karo</h3>
+    ${isAdmin() ? `<div class="panel"><h3>Assign a Route to a Student</h3>
       <div class="toolbar"><select id="as-student" style="min-width:220px">${stuCache.map(s =>
         `<option value="${s.id}">${esc(s.name)} — Class ${esc(s.className)}</option>`).join('')}</select>
       <select id="as-route"><option value="">— No Transport —</option>
         ${routeCache.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select>
-      <button class="btn gold" onclick="assignRoute()">Assign Karo</button></div></div>` : ''}
+      <button class="btn gold" onclick="assignRoute()">Assign</button></div></div>` : ''}
     <div class="panel"><h3>Transport Students</h3>
       ${table(['Student','Class','Route','Parent Phone'],
         stuCache.filter(s => s.transportRouteId).map(s => { const r = routeCache.find(x => x.id === s.transportRouteId);
@@ -715,7 +715,7 @@ async function viewTransport() {
 }
 function routeForm(id) {
   const r = routeCache.find(x => x.id === id) || {};
-  openForm(id ? 'Route Edit' : 'Naya Route', [
+  openForm(id ? 'Edit Route' : 'New Route', [
     { k:'name', label:'Route Name', required:true, full:true }, { k:'busNo', label:'Bus No' },
     { k:'driver', label:'Driver Name' }, { k:'driverPhone', label:'Driver Phone' },
     { k:'startPoint', label:'Start Point' }, { k:'endPoint', label:'End Point' },
@@ -724,7 +724,7 @@ function routeForm(id) {
 }
 async function assignRoute() {
   await api('/api/students/' + $('#as-student').value, { method: 'PUT', body: { transportRouteId: $('#as-route').value } });
-  toast('Route assign ho gaya ✓'); viewTransport();
+  toast('Route assigned ✓'); viewTransport();
 }
 
 // ---------- library ----------
@@ -740,8 +740,8 @@ async function viewLibrary() {
       <div class="stat"><div class="n">${issueCache.filter(i => i.status === 'Overdue').length}</div><div class="l">⚠️ Overdue</div></div>
     </div>
     <div class="panel"><div class="toolbar"><h3 style="margin:0">Books Catalogue</h3><div class="spacer"></div>
-      ${isAdmin() ? '<button class="btn gold" onclick="bookForm()">+ Book Add Karo</button>' : ''}
-      ${isAdmin() || ME.role === 'teacher' ? '<button class="btn" onclick="issueForm()">📤 Book Issue Karo</button>' : ''}</div>
+      ${isAdmin() ? '<button class="btn gold" onclick="bookForm()">+ Add Book</button>' : ''}
+      ${isAdmin() || ME.role === 'teacher' ? '<button class="btn" onclick="issueForm()">📤 Issue Book</button>' : ''}</div>
       ${table(['Book','Author','Category','ISBN','Copies','Available',''],
         bookCache.map(b => `<tr><td><b>${esc(b.title)}</b></td><td>${esc(b.author)}</td><td>${esc(b.category)}</td>
           <td>${esc(b.isbn)}</td><td>${b.copies}</td><td><b>${b.available}</b></td>
@@ -758,14 +758,14 @@ async function viewLibrary() {
 }
 function bookForm(id) {
   const b = bookCache.find(x => x.id === id) || { copies: 1 };
-  openForm(id ? 'Book Edit' : 'Nayi Book', [
+  openForm(id ? 'Edit Book' : 'New Book', [
     { k:'title', label:'Book Title', required:true, full:true }, { k:'author', label:'Author' },
     { k:'category', label:'Category', type:'select', options:['Textbook','Reference','Biography','History','Computer','GK','Story','Other'] },
     { k:'isbn', label:'ISBN' }, { k:'copies', label:'Copies', type:'number' },
   ], b, (data) => crudSave('books', id, data, viewLibrary));
 }
 function issueForm() {
-  openForm('📤 Book Issue Karo', [
+  openForm('📤 Issue Book', [
     { k:'bookId', label:'Book', type:'select', full:true,
       options: bookCache.filter(b => b.available > 0).map(b => ({ value:b.id, label:`${b.title} (${b.available} available)` })) },
     { k:'studentId', label:'Student', type:'select', full:true,
@@ -773,14 +773,14 @@ function issueForm() {
     { k:'dueDate', label:'Return Due Date', type:'date' },
   ], {}, async (data) => {
     await api('/api/library/issue', { method: 'POST', body: data });
-    toast('Book issue ho gayi ✓'); viewLibrary();
+    toast('Book issued ✓'); viewLibrary();
   });
 }
 async function returnBook(id) {
-  const fine = prompt('Fine amount (₹), nahi hai to 0:', '0');
+  const fine = prompt('Fine amount (₹), enter 0 if none:', '0');
   if (fine === null) return;
   await api('/api/library/return', { method: 'POST', body: { issueId: id, fine: Number(fine) || 0 } });
-  toast('Book return ho gayi ✓'); viewLibrary();
+  toast('Book returned ✓'); viewLibrary();
 }
 
 // ---------- communication ----------
@@ -790,18 +790,18 @@ async function viewCommunication() {
   msgCache = isAdmin() ? await api('/api/messages') : [];
   $('#view').innerHTML = `
     <div class="panel"><div class="toolbar"><h3 style="margin:0">📢 Notices / Announcements</h3><div class="spacer"></div>
-      ${canWrite('notices') ? '<button class="btn gold" onclick="noticeForm()">+ Notice Lagao</button>' : ''}</div>
+      ${canWrite('notices') ? '<button class="btn gold" onclick="noticeForm()">+ Post Notice</button>' : ''}</div>
       ${[...noticeCache].sort((a, b) => b.date.localeCompare(a.date)).map(n => `
         <div style="border-bottom:1px solid var(--border);padding:11px 0">
           <b>${esc(n.title)}</b> ${badge(n.audience)} <span style="color:var(--muted);font-size:12.5px">${esc(n.date)}</span>
           <p style="color:var(--muted);margin-top:3px">${esc(n.body)}</p>
           ${canWrite('notices') ? actionBtns('notices', n.id, 'noticeForm', 'viewCommunication') : ''}
-        </div>`).join('') || '<p>Koi notice nahi hai.</p>'}
+        </div>`).join('') || '<p>No notices yet.</p>'}
     </div>
-    ${isAdmin() ? `<div class="panel"><h3>💬 WhatsApp / SMS Message Bhejo</h3>
-      <p style="color:var(--muted);font-size:13px;margin-bottom:13px">WhatsApp API connected nahi hai to message
-      <b>"Queued (API not connected)"</b> status ke saath log hoga — delivered ka jhootha claim nahi hoga.
-      API connect karne ke liye server par WHATSAPP_API_URL + WHATSAPP_API_KEY env set karo.</p>
+    ${isAdmin() ? `<div class="panel"><h3>💬 Send WhatsApp / SMS Message</h3>
+      <p style="color:var(--muted);font-size:13px;margin-bottom:13px">If the WhatsApp API is not connected, the message will be logged with
+      <b>"Queued (API not connected)"</b> status — we never falsely claim delivery.
+      To connect the API, set WHATSAPP_API_URL + WHATSAPP_API_KEY env variables on the server.</p>
       <form id="msg-form"><div class="form-grid">
         <div><label>Channel</label><select id="m-channel"><option>WhatsApp</option><option>SMS</option></select></div>
         <div><label>Template</label><select id="m-template"><option>Fee Reminder</option><option>Attendance Alert</option>
@@ -810,8 +810,8 @@ async function viewCommunication() {
           <option>All Parents</option><option>Parents — Pending Fees</option><option>All Students</option>
           <option>All Staff</option><option>Class 10 Parents</option></select></div>
         <div class="full"><label>Message</label><textarea id="m-body" rows="3" required
-          placeholder="Assalamualaikum, ..."></textarea></div>
-      </div><div class="modal-actions"><button class="btn gold" type="submit">Message Bhejo / Queue Karo</button></div></form>
+          placeholder="Dear Parent, ..."></textarea></div>
+      </div><div class="modal-actions"><button class="btn gold" type="submit">Send / Queue Message</button></div></form>
     </div>
     <div class="panel"><h3>Message Log</h3>
       ${table(['Date','Channel','Template','Group','Message','Status'],
@@ -827,7 +827,7 @@ async function viewCommunication() {
 }
 function noticeForm(id) {
   const n = noticeCache.find(x => x.id === id) || { date: today(), audience: 'All' };
-  openForm(id ? 'Notice Edit' : 'Naya Notice', [
+  openForm(id ? 'Edit Notice' : 'New Notice', [
     { k:'title', label:'Title', required:true, full:true },
     { k:'audience', label:'Audience', type:'select', options:['All','Parents','Students','Staff'] },
     { k:'date', label:'Date', type:'date' },
@@ -842,12 +842,12 @@ async function viewHr() {
   const staffName = (id) => (staffCache.find(s => s.id === id) || {}).name || id;
   $('#view').innerHTML = `
     <div class="panel"><div class="toolbar"><h3 style="margin:0">👥 Staff</h3><div class="spacer"></div>
-      <button class="btn gold" onclick="staffForm()">+ Staff Add Karo</button></div>
+      <button class="btn gold" onclick="staffForm()">+ Add Staff</button></div>
       ${table(['Name','Department','Designation','Subject','Phone','Salary','Status',''],
         staffCache.map(s => `<tr><td><b>${esc(s.name)}</b></td><td>${esc(s.dept)}</td><td>${esc(s.designation)}</td>
           <td>${esc(s.subject || '-')}</td><td>${esc(s.phone)}</td><td>${money(s.salary)}</td><td>${badge(s.status)}</td>
           <td>${actionBtns('staff', s.id, 'staffForm', 'viewHr')}</td></tr>`))}
-      <p style="color:var(--muted);margin-top:10px">Staff attendance: Attendance module me "Staff" select karke mark karo.</p>
+      <p style="color:var(--muted);margin-top:10px">Mark staff attendance from the Attendance module by selecting "Staff".</p>
     </div>
     <div class="panel"><div class="toolbar"><h3 style="margin:0">💵 Payroll</h3><div class="spacer"></div>
       <button class="btn gold" onclick="payrollForm()">+ Payroll Entry</button></div>
@@ -860,10 +860,10 @@ async function viewHr() {
 }
 function staffForm(id) {
   const s = staffCache.find(x => x.id === id) || { status: 'Active', joiningDate: today() };
-  openForm(id ? 'Staff Edit' : 'Naya Staff', [
+  openForm(id ? 'Edit Staff' : 'New Staff', [
     { k:'name', label:'Name', required:true },
     { k:'dept', label:'Department', type:'select', options:['Teacher','Admin','Accountant','Staff'] },
-    { k:'designation', label:'Designation' }, { k:'subject', label:'Subject (teacher ke liye)' },
+    { k:'designation', label:'Designation' }, { k:'subject', label:'Subject (for teachers)' },
     { k:'phone', label:'Phone' }, { k:'email', label:'Email' },
     { k:'salary', label:'Monthly Salary (₹)', type:'number' }, { k:'joiningDate', label:'Joining Date', type:'date' },
     { k:'status', label:'Status', type:'select', options:['Active','Inactive'] },
@@ -871,7 +871,7 @@ function staffForm(id) {
 }
 function payrollForm(id) {
   const p = payrollCache.find(x => x.id === id) || { month: today().slice(0, 7), status: 'Pending', allowances: 0, deductions: 0 };
-  openForm(id ? 'Payroll Edit' : 'Nayi Payroll Entry', [
+  openForm(id ? 'Edit Payroll' : 'New Payroll Entry', [
     { k:'staffId', label:'Staff', type:'select', full:true, options: staffCache.map(s => ({ value:s.id, label:s.name })) },
     { k:'month', label:'Month (YYYY-MM)' }, { k:'base', label:'Base Salary (₹)', type:'number' },
     { k:'allowances', label:'Allowances (₹)', type:'number' }, { k:'deductions', label:'Deductions (₹)', type:'number' },
@@ -903,29 +903,29 @@ async function viewSettings() {
         <div><label>Theme Colour</label><input id="s-theme" type="color" value="${esc(SETTINGS.theme)}" style="height:42px;padding:3px"></div>
         <div><label>Academic Year</label><input id="s-year" value="${esc(SETTINGS.academicYear)}"></div>
         <div><label>Logo Initials</label><input id="s-logo" value="${esc(SETTINGS.logoText)}"></div>
-      </div><div class="modal-actions"><button class="btn gold" type="submit">Branding Save Karo</button></div></form>
-      <p style="color:var(--muted);font-size:13px">Naam aur colour sidebar, login aur title par turant apply hoga.</p>
+      </div><div class="modal-actions"><button class="btn gold" type="submit">Save Branding</button></div></form>
+      <p style="color:var(--muted);font-size:13px">Name and colour apply instantly to the sidebar, login page and title.</p>
     </div>
     <div class="panel"><div class="toolbar"><h3 style="margin:0">👤 Users</h3><div class="spacer"></div>
-      <button class="btn gold" onclick="userForm()">+ User Add Karo</button></div>
+      <button class="btn gold" onclick="userForm()">+ Add User</button></div>
       ${table(['Name','Email','Role',''],
         userCache.map(u => `<tr><td><b>${esc(u.name)}</b></td><td>${esc(u.email)}</td><td>${badge(u.role)}</td>
           <td>${actionBtns('users', u.id, 'userForm', 'viewSettings')}</td></tr>`))}
-      <p style="color:var(--muted);font-size:13px;margin-top:10px">Demo passwords README me hain.
-      Production me ADMIN_PASSWORD env set karke admin password badlo, aur demo users ke password yahan se reset karo.</p>
+      <p style="color:var(--muted);font-size:13px;margin-top:10px">Demo passwords are in the README.
+      In production, set the ADMIN_PASSWORD env variable and reset demo user passwords from here.</p>
     </div></div>`;
   $('#settings-form').onsubmit = async (e) => { e.preventDefault();
     SETTINGS = await api('/api/settings', { method: 'PUT', body: {
       schoolName: $('#s-name').value, tagline: $('#s-tagline').value, theme: $('#s-theme').value,
       academicYear: $('#s-year').value, logoText: $('#s-logo').value } });
-    toast('Branding save ho gayi ✓'); renderShell(); go('settings'); };
+    toast('Branding saved ✓'); renderShell(); go('settings'); };
 }
 function userForm(id) {
   const u = userCache.find(x => x.id === id) || { role: 'teacher' };
-  openForm(id ? 'User Edit (password khali = purana rahega)' : 'Naya User', [
+  openForm(id ? 'Edit User (leave password blank to keep current)' : 'New User', [
     { k:'name', label:'Name', required:true }, { k:'email', label:'Email', required:true },
     { k:'role', label:'Role', type:'select', options:['admin','teacher','parent','student'] },
-    { k:'password', label: id ? 'Naya Password (optional)' : 'Password', type:'password' },
+    { k:'password', label: id ? 'New Password (optional)' : 'Password', type:'password' },
   ], { ...u, password: '' }, (data) => {
     if (id && !data.password) delete data.password;
     return crudSave('users', id, data, viewSettings);
