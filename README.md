@@ -79,8 +79,16 @@ In Coolify:
 - **Timetable** — class-wise weekly grid, add/edit/delete periods
 - **Exams & Report Card** — exams, marks entry, report card (grade/percentage) print
 - **Homework & Online Classes** — homework by class, online class schedule + join link
-- **Transport** — routes/buses/driver, assign students; live GPS once a device is
-  connected (an honest note is shown until then, no fake GPS)
+- **Transport & Live Bus** — routes/buses, drivers registry, assign driver to
+  route + students to route, **driver mobile GPS tracking**: admin/office copies
+  the driver's personal link (`/driver.html?t=<token>`, token shown once, only
+  its hash is stored; Regenerate invalidates the old link), driver opens it on
+  his mobile and taps **Start Sharing** — live map (Leaflet/OpenStreetMap),
+  speed, last-seen, trail, auto-refresh. Parents/students see only their own
+  bus; driver phone is never shown to parents. Honest limit: browser sharing
+  stops if the driver closes the page or locks the phone (no fake background
+  tracking). If school lat/lng is set in Settings, parents get a WhatsApp
+  alert when the bus comes near school (once per day per route).
 - **Library** — catalogue, issue/return, overdue + fine
 - **Communication** — notices, WhatsApp/SMS message log (honest queued status)
 - **HR & Staff** — staff CRUD, payroll (allowances/deductions/net), salary slip print
@@ -107,7 +115,7 @@ auto-approve after OTP. Unverified/restricted numbers get **no student data**.
 One number can link siblings: `MENU` lists children, reply a number or `SWITCH 2`.
 Pull commands (English/Hindi/Hinglish, voice-note transcript text works the same):
 `HOMEWORK`, `ATTENDANCE`, `FEES` (with UPI pay link if UPI ID set in Settings),
-`REPORT`, `REMARK`, `NOTICES`, `MENU`, `STOP`/`START` (STOP respected for all
+`REPORT`, `REMARK`, `NOTICES`, `BUS` (live bus location + Google Maps link), `MENU`, `STOP`/`START` (STOP respected for all
 except OTP). Push alerts: absent/late (critical), fee receipt (critical), homework,
 marks, remark, notice/broadcast, report-card ready; fee-due T-3/due/overdue-weekly,
 exam reminders and weekly Red-zone risk alerts via the reminders job
@@ -170,6 +178,14 @@ subdomain name; DNS/WhatsApp instance is **pending setup**, not auto-provisioned
 
 WhatsApp sending needs a real WhatsApp API connection (unofficial tools like
 Evolution/OpenWA: **spare number only**, ban risk, opt-in only). Razorpay, SMS,
-CCTV/face attendance and bus GPS are **not connected** until configured — the
+CCTV/face attendance is **not connected** until configured; bus GPS works
+via the driver's mobile link (page must stay open, screen on) — the
 Add-ons page shows the real status. AI features are rule-based over school data,
-not an LLM. JSON DB suits a single instance / small school.
+Real AI uses a free OpenAI-compatible model (default Groq
+`openai/gpt-oss-20b`): set `AI_API_KEY` in server env only (never in DB/UI),
+optional `AI_API_URL` / `AI_MODEL` env, model/provider editable in Settings.
+Genie numbers always come from school data first; AI answers only open
+questions (with an AI badge), Doubt Solver (cheating guardrail first), Study
+Coach tips, and verified-parent WhatsApp free-text about their own child only.
+Per-user/guardian daily AI cap (default 50) in Settings; usage in Usage view.
+JSON DB suits a single instance / small school.

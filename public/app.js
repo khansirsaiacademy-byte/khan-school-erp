@@ -107,7 +107,7 @@ const NAV = [
   ['exams','🏆','Exams & Report Card',['admin','teacher','parent','student']],
   ['homework','📚','Homework & Online Classes',['admin','teacher','parent','student']],
   ['aiCoach','🧠','AI Coach & Doubts',['admin','teacher','student']],
-  ['transport','🚌','Transport',['admin','parent','student']],
+  ['transport','🚌','Transport & Live Bus',['admin','teacher','parent','student','office','super']],
   ['library','📖','Library',['admin','teacher','parent','student']],
   ['communication','📢','Communication',['admin','teacher','parent','student','office']],
   ['notifications','📨','Notifications / Delivery',['admin','office','super']],
@@ -149,6 +149,7 @@ function renderShell() {
   go(VIEW);
 }
 function go(view) {
+  if (view !== 'transport' && window._transportTimer) { clearInterval(window._transportTimer); window._transportTimer = null; }
   VIEW = view;
   document.querySelectorAll('[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === view));
   const item = NAV.find(n => n[0] === view);
@@ -233,7 +234,7 @@ const genieHistory = [];
 async function viewGenie() {
   $('#view').innerHTML = `
     <div class="genie-box"><h3>✨ AI Genie</h3>
-      <p style="opacity:.85;font-size:13.5px">Ask a question — answers come from live school data. You can ask in Hindi too.</p>
+      <p style="opacity:.85;font-size:13.5px">Numbers always come from live school data. Open questions are answered by Real AI (free model) with an AI badge. Hindi me bhi poochh sakte ho.</p>
       <div class="chips">${['Today\'s collection','Pending fees','Defaulters list','Today\'s attendance','Total students','Class-wise students','How many teachers','Transport routes','Library overdue','Upcoming exams','Recent enquiries','Today\'s homework']
         .map(q => `<button class="chip" onclick="askGenie('${q}')">${q}</button>`).join('')}</div>
       <form class="genie-input" id="genie-form"><input id="genie-q" placeholder="e.g. What is today's collection?">
@@ -249,7 +250,7 @@ function msgHtml(m) {
     const heads = Object.keys(m.data[0]);
     dataHtml = table(heads, m.data.map(r => `<tr>${heads.map(h => `<td>${esc(r[h])}</td>`).join('')}</tr>`));
   }
-  return `<div class="msg bot">✨ ${esc(m.text)}${dataHtml ? '<div style="margin-top:10px">' + dataHtml + '</div>' : ''}</div>`;
+  return `<div class="msg bot">✨ ${m.source === 'ai' ? '<span class="badge gold">AI</span> ' : ''}${esc(m.text)}${dataHtml ? '<div style="margin-top:10px">' + dataHtml + '</div>' : ''}</div>`;
 }
 async function askGenie(q) {
   genieHistory.push({ role: 'user', text: q });
@@ -257,7 +258,7 @@ async function askGenie(q) {
   if (chat) { chat.innerHTML = genieHistory.map(m => msgHtml(m)).join('') + '<div class="msg bot">Thinking...</div>'; }
   try {
     const d = await api('/api/genie', { method: 'POST', body: { question: q } });
-    genieHistory.push({ role: 'bot', text: d.answer, data: d.data });
+    genieHistory.push({ role: 'bot', text: d.answer, data: d.data, source: d.source });
   } catch (e) { genieHistory.push({ role: 'bot', text: 'Error: ' + e.message }); }
   if ($('#genie-chat')) $('#genie-chat').innerHTML = genieHistory.map(m => msgHtml(m)).join('');
 }
@@ -704,36 +705,257 @@ function onlineClassForm(id) {
   ], o, (data) => crudSave('onlineClasses', id, data, viewHomework));
 }
 
-// ---------- transport ----------
+// ---------- transport + driver GPS ----------
+let driverCache = [], liveCache = { drivers: [], routes: [], school: {} };
+let liveMap = null, liveMarkers = {}, liveTrail = null, selectedDriverId = '';
+const driverLinks = {}; // token links shown once; kept only in this browser session
+const canManageDrivers = () => ME && ['admin','office'].includes(ME.role);
+function agoText(iso) {
+  if (!iso) return 'never';
+  const sec = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (sec < 60) return sec + ' sec ago';
+  const min = Math.round(sec / 60);
+  return min < 60 ? min + ' min ago' : Math.round(min / 60) + ' hr ago';
+}
+function driverLiveState(d) {
+  if (!d.lastLocation) return { label: 'No location yet', cls: '', stale: true };
+  const ageSec = (Date.now() - new Date(d.lastLocation.updatedAt).getTime()) / 1000;
+  if (d.sharing && ageSec <= 120) return { label: '🟢 LIVE', cls: 'green', stale: false };
+  if (d.sharing) return { label: '🟠 Last seen ' + agoText(d.lastLocation.updatedAt), cls: 'gold', stale: true };
+  return { label: '⚪ Not sharing • last ' + agoText(d.lastLocation.updatedAt), cls: '', stale: true };
+}
+function loadLeaflet() {
+  return new Promise((resolve) => {
+    if (window.L) return resolve(true);
+    const css = document.createElement('link');
+    css.rel = 'stylesheet'; css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+    document.head.appendChild(css);
+    const js = document.createElement('script');
+    js.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    js.onload = () => resolve(true);
+    js.onerror = () => resolve(false);
+    document.head.appendChild(js);
+  });
+}
 async function viewTransport() {
-  [routeCache, stuCache] = await Promise.all([api('/api/routes'), api('/api/students')]);
+  const manage = canManageDrivers();
+  const [live, routes, students] = await Promise.all([
+    api('/api/transport/live'), api('/api/routes'), api('/api/students')]);
+  liveCache = live; routeCache = routes; stuCache = students;
+  driverCache = live.drivers;
+  const isParentView = ['parent','student'].includes(ME.role);
   $('#view').innerHTML = `
-    <div class="panel"><div class="toolbar"><h3 style="margin:0">🚌 Routes & Buses</h3><div class="spacer"></div>
-      ${isAdmin() ? '<button class="btn gold" onclick="routeForm()">+ Add Route</button>' : ''}</div>
-      ${table(['Route','Bus No','Driver','Driver Phone','From','Fee/Month','Students',''],
-        routeCache.map(r => `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.busNo)}</td><td>${esc(r.driver)}</td>
-          <td>${esc(r.driverPhone)}</td><td>${esc(r.startPoint)}</td><td>${money(r.fee)}</td>
-          <td><b>${stuCache.filter(s => s.transportRouteId === r.id).length}</b></td>
-          <td>${isAdmin() ? actionBtns('routes', r.id, 'routeForm', 'viewTransport') : ''}</td></tr>`))}
-      <p style="color:var(--muted);margin-top:12px">📍 Live GPS tracking: live bus location will appear here once a GPS device is connected. No device is connected yet.</p>
+    <div class="panel"><div class="toolbar"><h3 style="margin:0">📍 ${isParentView ? 'My Bus — Live Location' : 'Live Bus Tracking (Driver Mobile GPS)'}</h3>
+      <div class="spacer"></div><span style="color:var(--muted);font-size:13px">Auto-refresh 10 sec</span></div>
+      <div id="live-map" class="live-map"></div>
+      <div id="live-list" style="margin-top:12px"></div>
+      <p style="color:var(--muted);font-size:13px;margin-top:10px">Driver apne mobile par personal link khol kar
+        <b>Start Sharing</b> dabata hai, tab bus yahan live dikhti hai. Page band / phone lock hone par sharing ruk jati hai.</p>
     </div>
-    ${isAdmin() ? `<div class="panel"><h3>Assign a Route to a Student</h3>
+    ${!isParentView ? `<div class="panel"><div class="toolbar"><h3 style="margin:0">🚌 Routes & Buses</h3><div class="spacer"></div>
+      ${isAdmin() ? '<button class="btn gold" onclick="routeForm()">+ Add Route</button>' : ''}</div>
+      ${table(['Route','Bus No','Assign Driver','Live GPS','From','Fee/Month','Students',''],
+        live.routes.map(r => { const d = driverCache.find(x => x.id === r.driverId);
+          const st = d ? driverLiveState(d) : { label: 'No driver', cls: 'red' };
+          return `<tr><td><b>${esc(r.name)}</b></td><td>${esc(r.busNo)}</td>
+          <td>${manage ? `<select onchange="assignDriverToRoute('${r.id}', this.value)" style="min-width:170px">
+              <option value="">— No Driver —</option>
+              ${driverCache.filter(x => x.status === 'active').map(x =>
+                `<option value="${x.id}" ${x.id === r.driverId ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}
+            </select>` : esc(r.driverName || '-')}</td>
+          <td><span class="badge ${st.cls}">${esc(st.label)}</span></td>
+          <td>${esc(r.startPoint || '')}</td><td>${money((routeCache.find(x => x.id === r.id) || {}).fee)}</td>
+          <td><b>${r.studentsCount}</b></td>
+          <td>${isAdmin() ? actionBtns('routes', r.id, 'routeForm', 'viewTransport') : ''}</td></tr>`; }))}
+    </div>` : ''}
+    ${!isParentView ? `<div class="panel"><div class="toolbar"><h3 style="margin:0">🧑‍✈️ Drivers</h3><div class="spacer"></div>
+      ${manage ? '<button class="btn gold" onclick="driverForm()">+ Add Driver</button>' : ''}</div>
+      ${table(['Driver','Phone','License','Bus','Route','Status','GPS','Actions'],
+        driverCache.map(d => { const st = driverLiveState(d);
+          return `<tr><td><b>${esc(d.name)}</b></td><td>${esc(d.phone || '-')}</td><td>${esc(d.licenseNo || '-')}</td>
+          <td>${esc(d.busNo || '-')}</td><td>${esc(d.routeName || 'Not assigned')}</td>
+          <td>${badge(d.status)}</td><td><span class="badge ${st.cls}">${esc(st.label)}</span></td>
+          <td>${manage ? `<button class="btn small ghost" onclick="driverForm('${d.id}')">Edit</button>
+            <button class="btn small gold" onclick="driverLink('${d.id}')">🔗 Driver Link</button>
+            <button class="btn small ghost" onclick="regenerateDriverLink('${d.id}')">Regenerate</button>
+            ${d.status === 'active'
+              ? `<button class="btn small danger" onclick="deactivateDriver('${d.id}')">Deactivate</button>`
+              : `<button class="btn small ghost" onclick="activateDriver('${d.id}')">Activate</button>`}` : ''}</td></tr>`; }))}
+      ${manage ? '<p style="color:var(--muted);font-size:13px;margin-top:10px">Driver Link ek baar dikhta hai — copy karke driver ko WhatsApp par bhej do. Link dobara chahiye to Regenerate karo, purana link band ho jayega.</p>' : ''}
+    </div>` : ''}
+    ${manage || isAdmin() ? `<div class="panel"><h3>Assign a Route to a Student</h3>
       <div class="toolbar"><select id="as-student" style="min-width:220px">${stuCache.map(s =>
         `<option value="${s.id}">${esc(s.name)} — Class ${esc(s.className)}</option>`).join('')}</select>
       <select id="as-route"><option value="">— No Transport —</option>
         ${routeCache.map(r => `<option value="${r.id}">${esc(r.name)}</option>`).join('')}</select>
       <button class="btn gold" onclick="assignRoute()">Assign</button></div></div>` : ''}
-    <div class="panel"><h3>Transport Students</h3>
+    ${!isParentView ? `<div class="panel"><h3>Transport Students</h3>
       ${table(['Student','Class','Route','Parent Phone'],
         stuCache.filter(s => s.transportRouteId).map(s => { const r = routeCache.find(x => x.id === s.transportRouteId);
           return `<tr><td>${esc(s.name)}</td><td>${esc(s.className)}-${esc(s.section)}</td><td>${esc(r ? r.name : '-')}</td><td>${esc(s.parentPhone)}</td></tr>`; }))}
-    </div>`;
+    </div>` : ''}`;
+  renderLiveList();
+  await initLiveMap();
+  if (window._transportTimer) clearInterval(window._transportTimer);
+  window._transportTimer = setInterval(refreshLive, 10000);
+}
+function renderLiveList() {
+  const box = $('#live-list'); if (!box) return;
+  if (!liveCache.drivers.length) {
+    box.innerHTML = '<p style="color:var(--muted)">No bus assigned to you yet. Please contact the school office.</p>';
+    return;
+  }
+  box.innerHTML = liveCache.drivers.map(d => { const st = driverLiveState(d); const loc = d.lastLocation;
+    return `<div class="driver-card ${selectedDriverId === d.id ? 'selected' : ''}" onclick="selectDriver('${d.id}')">
+      <div style="font-size:26px">🚌</div>
+      <div style="flex:1"><b>${esc(d.busNo || 'Bus')}</b> • ${esc(d.name)}<br>
+        <span style="color:var(--muted);font-size:13px">${esc(d.routeName || 'No route')} • ${d.studentsCount} students</span></div>
+      <div style="text-align:right"><span class="badge ${st.cls}">${esc(st.label)}</span><br>
+        <span style="color:var(--muted);font-size:13px">${loc
+          ? (loc.speedKmh != null ? Math.round(loc.speedKmh) + ' km/h • ' : '') + 'updated ' + agoText(loc.updatedAt)
+          : 'driver ne abhi sharing start nahi ki'}</span></div>
+    </div>`; }).join('');
+}
+async function initLiveMap() {
+  const ok = await loadLeaflet();
+  const el = $('#live-map'); if (!el) return;
+  if (!ok) { el.innerHTML = '<p style="padding:16px;color:var(--muted)">Map load nahi hua (internet check karo). Neeche list me live status dikh raha hai.</p>'; return; }
+  if (liveMap) { liveMap.remove(); liveMap = null; liveMarkers = {}; liveTrail = null; }
+  const school = liveCache.school || {};
+  const first = liveCache.drivers.find(d => d.lastLocation);
+  const center = first ? [first.lastLocation.lat, first.lastLocation.lng]
+    : (school.lat ? [school.lat, school.lng] : [28.8386, 78.7733]);
+  liveMap = L.map('live-map').setView(center, 13);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors', maxZoom: 19 }).addTo(liveMap);
+  if (school.lat && school.lng)
+    L.marker([school.lat, school.lng]).addTo(liveMap).bindPopup('🏫 ' + esc(school.name || 'School'));
+  drawLiveMarkers(true);
+}
+function drawLiveMarkers(fit) {
+  if (!liveMap || !window.L) return;
+  const seen = new Set();
+  const bounds = [];
+  liveCache.drivers.forEach(d => {
+    if (!d.lastLocation) return;
+    seen.add(d.id);
+    const st = driverLiveState(d);
+    const latlng = [d.lastLocation.lat, d.lastLocation.lng];
+    bounds.push(latlng);
+    const icon = L.divIcon({ className: '', html: `<div class="bus-marker ${st.stale ? 'stale' : ''}">🚌<span>${esc(d.busNo || '')}</span></div>`,
+      iconSize: [64, 34], iconAnchor: [32, 17] });
+    const popup = `<b>${esc(d.busNo || 'Bus')}</b> — ${esc(d.name)}<br>${esc(d.routeName || '')}<br>${esc(st.label)}` +
+      (d.lastLocation.speedKmh != null ? '<br>Speed: ' + Math.round(d.lastLocation.speedKmh) + ' km/h' : '') +
+      '<br>Updated: ' + agoText(d.lastLocation.updatedAt);
+    if (liveMarkers[d.id]) liveMarkers[d.id].setLatLng(latlng).setIcon(icon).setPopupContent(popup);
+    else liveMarkers[d.id] = L.marker(latlng, { icon }).addTo(liveMap).bindPopup(popup)
+      .on('click', () => selectDriver(d.id));
+  });
+  Object.keys(liveMarkers).forEach(id => {
+    if (!seen.has(id)) { liveMap.removeLayer(liveMarkers[id]); delete liveMarkers[id]; }
+  });
+  drawTrail();
+  if (fit && bounds.length) liveMap.fitBounds(bounds, { padding: [40, 40], maxZoom: 15 });
+}
+function drawTrail() {
+  if (!liveMap || !window.L) return;
+  if (liveTrail) { liveMap.removeLayer(liveTrail); liveTrail = null; }
+  const d = liveCache.drivers.find(x => x.id === selectedDriverId);
+  if (d && d.trail && d.trail.length > 1)
+    liveTrail = L.polyline(d.trail.map(p => [p.lat, p.lng]), { color: '#f5b301', weight: 4 }).addTo(liveMap);
+}
+function selectDriver(id) {
+  selectedDriverId = id;
+  renderLiveList(); drawTrail();
+  const d = liveCache.drivers.find(x => x.id === id);
+  if (d && d.lastLocation && liveMap) liveMap.panTo([d.lastLocation.lat, d.lastLocation.lng]);
+  if (liveMarkers[id]) liveMarkers[id].openPopup();
+}
+async function refreshLive() {
+  if (VIEW !== 'transport') return;
+  try {
+    liveCache = await api('/api/transport/live');
+    driverCache = liveCache.drivers;
+    renderLiveList();
+    drawLiveMarkers(false);
+  } catch (e) { /* next refresh will retry */ }
+}
+async function assignDriverToRoute(routeId, driverId) {
+  try {
+    if (driverId) await api('/api/drivers/' + driverId + '/assign', { method: 'POST', body: { routeId } });
+    else {
+      const cur = driverCache.find(d => d.routeId === routeId);
+      if (cur) await api('/api/drivers/' + cur.id + '/assign', { method: 'POST', body: { routeId: '' } });
+    }
+    toast('Driver assigned ✓'); viewTransport();
+  } catch (e) { toast(e.message); }
+}
+function driverForm(id) {
+  const d = driverCache.find(x => x.id === id) || {};
+  openForm(id ? 'Edit Driver' : 'New Driver', [
+    { k:'name', label:'Driver Name', required:true },
+    { k:'phone', label:'Driver Mobile Number' },
+    { k:'licenseNo', label:'License No' },
+    { k:'busNo', label:'Bus No' },
+    { k:'routeId', label:'Assign Route', type:'select',
+      options: [{ value:'', label:'— No Route —' }, ...routeCache.map(r => ({ value:r.id, label:r.name + ' (' + r.busNo + ')' }))] },
+    { k:'status', label:'Status', type:'select', options:['active','inactive'] },
+  ], { status:'active', ...d }, async (data) => {
+    if (id) { await api('/api/drivers/' + id, { method:'PUT', body:data }); toast('Driver saved ✓'); viewTransport(); }
+    else {
+      const r = await api('/api/drivers', { method:'POST', body:data });
+      toast('Driver added ✓');
+      await viewTransport();
+      showDriverLink(r.driver.name, r.link);
+    }
+  });
+}
+function showDriverLink(name, link) {
+  const full = location.origin + link;
+  openModal('🔗 Driver Link — ' + name, `
+    <p style="color:var(--muted);font-size:14px;line-height:1.6">Ye personal link driver ko WhatsApp par bhejo.
+    Driver mobile par link khol kar <b>Start Sharing Location</b> dabayega, tab bus live dikhegi.
+    Link sirf ek baar dikhta hai — abhi copy kar lo.</p>
+    <div class="field" style="margin-top:12px"><input id="driver-link-input" readonly value="${esc(full)}"
+      onclick="this.select()" style="width:100%"></div>
+    <div class="modal-actions">
+      <button class="btn ghost" onclick="closeModal()">Close</button>
+      <button class="btn gold" onclick="copyDriverLink()">📋 Copy Link</button>
+    </div>`);
+}
+async function copyDriverLink() {
+  const input = $('#driver-link-input');
+  try { await navigator.clipboard.writeText(input.value); toast('Driver link copied ✓'); }
+  catch (e) { input.select(); document.execCommand('copy'); toast('Driver link copied ✓'); }
+}
+async function driverLink(id) {
+  const d = driverCache.find(x => x.id === id);
+  if (driverLinks[id]) { showDriverLink(d.name, driverLinks[id]); return; }
+  if (!confirm('Driver link ek baar dikhta hai aur purana saved nahi hai. Naya link generate karu? Purana link band ho jayega.')) return;
+  await regenerateDriverLink(id, true);
+}
+async function regenerateDriverLink(id, skipConfirm) {
+  const d = driverCache.find(x => x.id === id);
+  if (!skipConfirm && !confirm('Naya driver link generate karu? Purana link turant band ho jayega.')) return;
+  try {
+    const r = await api('/api/drivers/' + id + '/regenerate-token', { method:'POST', body:{} });
+    driverLinks[id] = r.link;
+    showDriverLink(d.name, r.link);
+  } catch (e) { toast(e.message); }
+}
+async function deactivateDriver(id) {
+  if (!confirm('Driver deactivate karu? Uska live link bhi kaam nahi karega.')) return;
+  try { await api('/api/drivers/' + id + '/deactivate', { method:'POST', body:{} }); toast('Driver deactivated'); viewTransport(); }
+  catch (e) { toast(e.message); }
+}
+async function activateDriver(id) {
+  try { await api('/api/drivers/' + id, { method:'PUT', body:{ status:'active' } }); toast('Driver activated ✓'); viewTransport(); }
+  catch (e) { toast(e.message); }
 }
 function routeForm(id) {
   const r = routeCache.find(x => x.id === id) || {};
   openForm(id ? 'Edit Route' : 'New Route', [
     { k:'name', label:'Route Name', required:true, full:true }, { k:'busNo', label:'Bus No' },
-    { k:'driver', label:'Driver Name' }, { k:'driverPhone', label:'Driver Phone' },
     { k:'startPoint', label:'Start Point' }, { k:'endPoint', label:'End Point' },
     { k:'fee', label:'Fee / Month (₹)', type:'number' },
   ], r, (data) => crudSave('routes', id, data, viewTransport));
@@ -945,6 +1167,10 @@ async function viewSettings() {
         <div><label>School Latitude</label><input id="s-lat" value="${esc(SETTINGS.schoolLat || '')}"></div>
         <div><label>School Longitude</label><input id="s-lng" value="${esc(SETTINGS.schoolLng || '')}"></div>
         <div><label>Geofence Radius (metres)</label><input id="s-radius" type="number" value="${esc(SETTINGS.geofenceRadius ?? 300)}"></div>
+        <div class="full"><label>🤖 Real AI Model (free model)</label><input id="s-ai-model" value="${esc(SETTINGS.aiModel || '')}" placeholder="openai/gpt-oss-20b"></div>
+        <div class="full"><label>AI Provider URL (OpenAI-compatible)</label><input id="s-ai-url" value="${esc(SETTINGS.aiApiUrl || '')}" placeholder="https://api.groq.com/openai/v1"></div>
+        <div><label>AI Daily Cap / User</label><input id="s-ai-cap" type="number" value="${esc(SETTINGS.aiDailyCap ?? 50)}"></div>
+        <div><label>AI API Key</label><input value="Server env me hai (AI_API_KEY) — yahan kabhi nahi dikhti" disabled></div>
         <div><label>SMS Fallback</label><select id="s-sms">
           <option value="false" ${!SETTINGS.smsFallbackEnabled ? 'selected' : ''}>OFF</option>
           <option value="true" ${SETTINGS.smsFallbackEnabled ? 'selected' : ''}>ON (needs SMS API env)</option></select></div>
@@ -967,7 +1193,8 @@ async function viewSettings() {
       quietStart: Number($('#s-quiet-start').value), quietEnd: Number($('#s-quiet-end').value),
       dailyCap: Number($('#s-cap').value), geofenceEnabled: $('#s-geofence').value === 'true',
       schoolLat: $('#s-lat').value, schoolLng: $('#s-lng').value,
-      geofenceRadius: Number($('#s-radius').value), smsFallbackEnabled: $('#s-sms').value === 'true' } });
+      geofenceRadius: Number($('#s-radius').value), smsFallbackEnabled: $('#s-sms').value === 'true',
+      aiModel: $('#s-ai-model').value, aiApiUrl: $('#s-ai-url').value, aiDailyCap: Number($('#s-ai-cap').value) } });
     toast('Branding saved ✓'); renderShell(); go('settings'); };
 }
 function userForm(id) {
@@ -1228,7 +1455,7 @@ async function marksAnalysisUi() {
 async function viewAiCoach() {
   stuCache = await api('/api/students');
   $('#view').innerHTML = `
-    <div class="panel"><h3>🧠 AI Study Coach (rule-based)</h3>
+    <div class="panel"><h3>🧠 AI Study Coach (marks data + Real AI tips)</h3>
       <div class="toolbar"><select id="ai-student" style="min-width:240px">${stuCache.map(s =>
         `<option value="${s.id}">${esc(s.name)} — Class ${esc(s.className)}-${esc(s.section)}</option>`).join('')}</select>
         <button class="btn gold" onclick="studyCoachUi()">7-Day Plan + Practice</button>
@@ -1236,7 +1463,7 @@ async function viewAiCoach() {
         <button class="btn ghost" onclick="parentSummaryUi(true)">Queue Summary to Guardian</button></div>
       <div id="ai-out"></div>
     </div>
-    <div class="panel"><h3>❓ Doubt Solver (Hinglish, rule-based)</h3>
+    <div class="panel"><h3>❓ Doubt Solver (Hinglish, Real AI)</h3>
       <form id="doubt-form"><div class="form-grid">
         <div class="full"><label>Your doubt</label><input id="doubt-q" placeholder="e.g. Maths me quadratic equation kaise solve karein?" required></div>
       </div><div class="modal-actions"><button class="btn gold" type="submit">Solve Step-by-Step</button></div></form>
@@ -1245,7 +1472,7 @@ async function viewAiCoach() {
     </div>`;
   $('#doubt-form').onsubmit = async (e) => { e.preventDefault();
     try { const d = await api('/api/ai/doubt', { method:'POST', body:{ question: $('#doubt-q').value } });
-      $('#doubt-out').textContent = d.answer; }
+      $('#doubt-out').innerHTML = (d.source === 'ai' ? '<span class="badge gold">AI</span> ' : '') + esc(d.answer); }
     catch (err) { $('#doubt-out').textContent = err.message; } };
 }
 async function studyCoachUi() {
@@ -1256,6 +1483,8 @@ async function studyCoachUi() {
       ${table(['Day','Subject','Chapter','Task'], d.plan.map(p => `<tr><td><b>${p.day}</b></td><td>${esc(p.subject)}</td><td>${esc(p.chapter)}</td><td>${esc(p.task)}</td></tr>`))}
       <h4 style="margin:14px 0 8px">10 Practice Questions</h4>
       <ol style="margin-left:20px;line-height:1.8">${d.questions.map(q => `<li>${esc(q.question)}</li>`).join('')}</ol>
+      ${d.aiTips ? `<h4 style="margin:14px 0 8px">🤖 AI Tips <span class="badge gold">AI</span></h4>
+        <div style="white-space:pre-line;line-height:1.7">${esc(d.aiTips)}</div>` : ''}
       <p style="color:var(--muted);font-size:12.5px;margin-top:10px">${esc(d.note)}</p>`;
   } catch (e) { $('#ai-out').innerHTML = `<p>⚠️ ${esc(e.message)}</p>`; }
 }
@@ -1323,7 +1552,9 @@ async function viewUsage() {
     ${d.warnings.map(w => `<p style="color:var(--red);font-weight:700;margin-bottom:8px">⚠️ ${esc(w)}</p>`).join('')}
     <p style="margin:12px 0 6px"><b>Students:</b> ${d.students} / ${d.studentLimit} (${d.studentsPct}%)</p>${bar(d.studentsPct)}
     <p style="margin:16px 0 6px"><b>Notifications this month:</b> ${d.notificationsThisMonth} / ${d.notificationCap} (${d.notificationsPct}%)</p>${bar(d.notificationsPct)}
-    <p style="color:var(--muted);font-size:13px;margin-top:14px">Warnings appear at 80% and 100% of plan limits. Super Admin can change caps per school.</p>
+    ${d.ai ? `<p style="margin:16px 0 6px"><b>🤖 Real AI (${esc(d.ai.model)}):</b> ${d.ai.connected ? 'Connected' : 'Not connected (AI_API_KEY env set karo)'} •
+      Calls today: ${d.ai.callsToday} • This month: ${d.ai.callsThisMonth} • Cap: ${d.ai.dailyCapPerUser}/day per user</p>` : ''}
+    <p style="color:var(--muted);font-size:13px;margin-top:14px">Warnings appear at 80% and 100% of plan limits. Super Admin can change caps per school. AI free model par hai — cap cost/rate safety ke liye hai.</p>
   </div>`;
 }
 
@@ -1418,12 +1649,16 @@ async function viewAddons() {
     <div style="font-size:22px">${icon}</div><div style="flex:1"><b>${name}</b> ${badge(connected ? 'Connected' : 'Not connected')}
     <p style="color:var(--muted);font-size:13px;margin-top:3px">${esc(note)}</p></div></div>`;
   $('#view').innerHTML = `<div class="panel"><h3>🔌 Add-ons & Integrations (honest status)</h3>
+    ${row('🤖', 'Real AI (Free Model)', d.ai.connected, d.ai.note + ' Model: ' + d.ai.model + ' • Provider: ' + d.ai.url + ' • Daily cap/user: ' + d.ai.dailyCapPerUser)}
+    <div style="padding:0 0 13px;border-bottom:1px solid var(--border)">
+      <button class="btn gold" onclick="testAiUi()">🤖 Test AI Connection</button>
+      <span id="ai-test-out" style="margin-left:10px;font-size:14px"></span></div>
     ${row('💬', 'WhatsApp API', d.whatsapp.connected, d.whatsapp.note)}
     ${row('📱', 'SMS Fallback', d.sms.connected, d.sms.note + ' Fallback toggle: ' + (d.sms.fallbackEnabled ? 'ON' : 'OFF') + ' (Settings)')}
     ${row('💳', 'Razorpay Online Fees', d.razorpay.connected, d.razorpay.note + ` Key ID set: ${d.razorpay.keyIdSet}, secret env set: ${d.razorpay.secretSet}`)}
     ${row('🏦', 'UPI Pay Links', d.upi.connected, d.upi.note + (d.upi.upiId ? ' UPI ID: ' + d.upi.upiId : ''))}
     ${row('📹', 'CCTV / Face Attendance', d.cctvAttendance.connected, d.cctvAttendance.note + ' Flag: ' + (d.cctvAttendance.enabled ? 'ON' : 'OFF'))}
-    ${row('🚌', 'Bus GPS + Arrival Alert', d.busGps.connected, d.busGps.note)}
+    ${row('🚌', 'Driver Mobile GPS + Arrival Alert', d.busGps.connected, d.busGps.note + ' Drivers: ' + (d.busGps.drivers ?? '-') + ', sharing now: ' + (d.busGps.sharing ?? '-'))}
     ${row('📝', 'Admissions Enquiry CRM', d.admissionsCrm.connected, d.admissionsCrm.note)}
     ${row('🌐', 'Custom Domain / White-Label', !!d.customDomain.domain, d.customDomain.note + (d.customDomain.domain ? ' Domain: ' + d.customDomain.domain : ''))}
     <p style="margin-top:14px"><b>Plan:</b> ${esc(d.plan)} • <b>Feature flags:</b>
@@ -1432,6 +1667,15 @@ async function viewAddons() {
   </div>`;
 }
 
+async function testAiUi() {
+  const out = $('#ai-test-out'); out.textContent = 'Testing...';
+  try {
+    const d = await api('/api/ai/test', { method: 'POST', body: {} });
+    out.innerHTML = d.ok
+      ? '✅ AI connected — model <b>' + esc(d.model) + '</b> replied: ' + esc(d.reply)
+      : '⚠️ ' + esc(d.error);
+  } catch (e) { out.textContent = '⚠️ ' + e.message; }
+}
 async function sendReportCardUi() {
   const d = await api('/api/reportcard/' + $('#rc-student').value + '/send',
     { method:'POST', body:{ exam: $('#rc-exam').value } });

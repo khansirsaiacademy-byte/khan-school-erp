@@ -40,10 +40,13 @@ function seed() {
   const lastNames = ['Sharma','Khan','Verma','Singh','Gupta','Ahmed','Yadav','Mishra','Chaudhary','Ali','Tiwari','Raza','Chauhan','Ansari','Pandey','Malik'];
   const classes = [['5','A'],['6','A'],['7','A'],['8','A'],['9','A'],['10','A']];
   const routes = [
-    { id:'route_1', name:'Route 1 — Civil Lines', busNo:'UP-21-BT-4521', driver:'Ramesh Kumar', driverPhone:'9812345670', startPoint:'Civil Lines', endPoint:'Khan Sir\'s AI Academy', fee:1200 },
-    { id:'route_2', name:'Route 2 — Station Road', busNo:'UP-21-BT-4522', driver:'Suresh Pal', driverPhone:'9812345671', startPoint:'Station Road', endPoint:'Khan Sir\'s AI Academy', fee:1000 },
-    { id:'route_3', name:'Route 3 — Gandhi Nagar', busNo:'UP-21-BT-4523', driver:'Mohd Salim', driverPhone:'9812345672', startPoint:'Gandhi Nagar', endPoint:'Khan Sir\'s AI Academy', fee:900 },
+    { id:'route_1', name:'Route 1 — Civil Lines', busNo:'UP-21-BT-4521', driver:'Ramesh Kumar', driverPhone:'9812345670', driverId:'drv_1', startPoint:'Civil Lines', endPoint:'Khan Sir\'s AI Academy', fee:1200 },
+    { id:'route_2', name:'Route 2 — Station Road', busNo:'UP-21-BT-4522', driver:'Suresh Pal', driverPhone:'9812345671', driverId:'drv_2', startPoint:'Station Road', endPoint:'Khan Sir\'s AI Academy', fee:1000 },
+    { id:'route_3', name:'Route 3 — Gandhi Nagar', busNo:'UP-21-BT-4523', driver:'Mohd Salim', driverPhone:'9812345672', driverId:'drv_3', startPoint:'Gandhi Nagar', endPoint:'Khan Sir\'s AI Academy', fee:900 },
   ];
+  const drivers = routes.map((r, i) => ({ id:'drv_' + (i + 1), name:r.driver, phone:r.driverPhone,
+    licenseNo:'UP21-201' + (5 + i) + '-00' + (1234 + i), status:'active', routeId:r.id, busNo:r.busNo,
+    tokenHash:'', tokenCreatedAt:'', lastLocation:null, sharing:false }));
   const students = firstNames.map((fn, i) => {
     const [cn, sec] = classes[i % classes.length];
     const ln = lastNames[i % lastNames.length];
@@ -198,13 +201,13 @@ function seed() {
   return {
     settings: { schoolName:"Khan Sir's AI Academy", tagline:'School ERP — AI Powered', theme:'#f5b301', academicYear:'2026-27', logoText:'KS',
       upiId:'', customDomain:'', geofenceEnabled:false, schoolLat:'', schoolLng:'', geofenceRadius:300,
-      quietStart:20, quietEnd:8, dailyCap:5, smsFallbackEnabled:false, razorpayKeyId:'',
+      quietStart:20, quietEnd:8, dailyCap:5, smsFallbackEnabled:false, razorpayKeyId:'', aiModel:'', aiApiUrl:'', aiDailyCap:50,
       planLimitStudents:500, notificationCapMonthly:5000, currentSchoolId:'school_1' },
     users, students, staff, enquiries, feeHeads, feeDues, payments, expenses, attendance,
     timetable, exams, marks, homework, onlineClasses, routes, books, issues, notices,
     messages: [{ id:'msg_1', channel:'WhatsApp', template:'Fee Reminder', recipientGroup:'Parents — Pending Fees',
       body:'Dear Parent, this month\'s fee is pending. Please pay at the earliest. — Khan Sir\'s AI Academy', date:t, status:'Queued (API not connected)' }],
-    payroll, receiptSeq: rcpt, guardians, remarks, notifications: [], auditLog: [], schools
+    payroll, receiptSeq: rcpt, guardians, remarks, notifications: [], auditLog: [], schools, drivers, locationTrail: [], aiUsage: {}
   };
 }
 
@@ -277,10 +280,11 @@ function ensureDb() {
   const set = (obj, k, v) => { if (obj[k] === undefined) { obj[k] = v; changed = true; } };
   db.settings = db.settings || {};
   const defaults = { upiId:'', customDomain:'', geofenceEnabled:false, schoolLat:'', schoolLng:'', geofenceRadius:300,
-    quietStart:20, quietEnd:8, dailyCap:5, smsFallbackEnabled:false, razorpayKeyId:'',
+    quietStart:20, quietEnd:8, dailyCap:5, smsFallbackEnabled:false, razorpayKeyId:'', aiModel:'', aiApiUrl:'', aiDailyCap:50,
     planLimitStudents:500, notificationCapMonthly:5000, currentSchoolId:'school_1' };
   Object.entries(defaults).forEach(([k, v]) => set(db.settings, k, v));
-  ['guardians','remarks','notifications','auditLog','schools'].forEach(k => { if (!Array.isArray(db[k])) { db[k] = []; changed = true; } });
+  if (!db.aiUsage || typeof db.aiUsage !== 'object') { db.aiUsage = {}; changed = true; }
+  ['guardians','remarks','notifications','auditLog','schools','drivers','locationTrail'].forEach(k => { if (!Array.isArray(db[k])) { db[k] = []; changed = true; } });
   (db.students || []).forEach((s, i) => set(s, 'studentCode', 'STU-' + String(i + 1).padStart(3, '0')));
   const chapterBySubject = { Mathematics:'Quadratic Equations', Science:'Light', English:'Grammar', Hindi:'Path 7', 'Social Science':'History', Computer:'AI Basics' };
   (db.marks || []).forEach(m => set(m, 'chapter', chapterBySubject[m.subject] || 'General'));
@@ -310,6 +314,25 @@ function ensureDb() {
         primaryStudentId:s3.id, activeStudentId:s3.id, status:'pending-approval', optOut:false, language:'hi', createdVia:'self', createdAt:todayStr(0) });
     changed = true;
   }
+  // drivers: seed from routes on existing DB, keep route<->driver assignment in sync
+  if (!db.drivers.length && (db.routes || []).length) {
+    db.routes.forEach((r, i) => {
+      const d = { id:'drv_' + (i + 1), name:r.driver || ('Driver ' + (i + 1)), phone:r.driverPhone || '',
+        licenseNo:'', status:'active', routeId:r.id, busNo:r.busNo || '',
+        tokenHash:'', tokenCreatedAt:'', lastLocation:null, sharing:false };
+      db.drivers.push(d); r.driverId = d.id;
+    });
+    changed = true;
+  }
+  db.drivers.forEach(d => {
+    set(d, 'status', 'active'); set(d, 'sharing', false); set(d, 'tokenHash', '');
+    set(d, 'tokenCreatedAt', ''); set(d, 'lastLocation', null); set(d, 'licenseNo', '');
+    if (d.routeId) {
+      const r = (db.routes || []).find(x => x.id === d.routeId);
+      if (r && r.driverId !== d.id) { r.driverId = d.id; r.driver = d.name; r.driverPhone = d.phone; changed = true; }
+      if (r && d.busNo !== r.busNo) { d.busNo = r.busNo; changed = true; }
+    }
+  });
   if (changed) saveDb();
 }
 function currentSchool() {
@@ -390,6 +413,7 @@ const TEMPLATES = {
   risk:       { en:'{school}: Weekly update — {student} needs attention ({zone} zone): {reasons}. Please meet the class teacher.', hi:'{school}: Weekly update — {student} par dhyan dein ({zone} zone): {reasons}. Class teacher se milein.' },
   reportcard: { en:'{school}: Report card of {student} ({exam}) is ready: {link}', hi:'{school}: {student} ka report card ({exam}) ready hai: {link}' },
   exam:       { en:'{school}: Reminder — {exam} for Class {class} {subject} on {date}.', hi:'{school}: Reminder — Class {class} {subject} ka {exam} {date} ko hai.' },
+  'bus-near': { en:'{school}: Bus {bus} (driver {driver}) for {student} is near the school now.', hi:'{school}: {student} ki bus {bus} (driver {driver}) school ke paas pahunch gayi hai.' },
   'bus-arrival': { en:'{school}: Bus {bus} for {student} is arriving in about {minutes} minutes. (GPS add-on)', hi:'{school}: {student} ki bus {bus} lagbhag {minutes} minute me aa rahi hai. (GPS add-on)' },
   reply:      { en:'{body}', hi:'{body}' },
 };
@@ -499,6 +523,83 @@ function issueOtp(guardian) {
   return code;
 }
 
+// ---------- drivers + mobile GPS ----------
+function hashDriverToken(token) { return crypto.createHash('sha256').update(String(token)).digest('hex'); }
+function newDriverToken(driver) {
+  const token = crypto.randomBytes(24).toString('hex'); // 48 chars
+  driver.tokenHash = hashDriverToken(token);
+  driver.tokenCreatedAt = nowIso();
+  return token;
+}
+function driverByToken(token) {
+  if (!token || String(token).length < 20) return null;
+  const h = hashDriverToken(token);
+  return db.drivers.find(d => d.tokenHash && d.tokenHash === h && d.status === 'active') || null;
+}
+function publicDriver(d, includePhone) {
+  const route = db.routes.find(r => r.id === d.routeId);
+  const out = { id:d.id, name:d.name, licenseNo:d.licenseNo || '', status:d.status, routeId:d.routeId || '',
+    routeName: route ? route.name : '', busNo:d.busNo || (route ? route.busNo : ''),
+    sharing:!!d.sharing, lastLocation:d.lastLocation || null, tokenCreatedAt:d.tokenCreatedAt || '',
+    hasToken: !!d.tokenHash,
+    studentsCount: d.routeId ? db.students.filter(s => s.transportRouteId === d.routeId).length : 0 };
+  if (includePhone) out.phone = d.phone || '';
+  return out;
+}
+function syncDriverRoute(driver, routeId) {
+  const oldRoute = db.routes.find(r => r.id === driver.routeId);
+  if (oldRoute && oldRoute.driverId === driver.id && oldRoute.id !== routeId) oldRoute.driverId = '';
+  if (routeId) {
+    db.drivers.forEach(d => { if (d.id !== driver.id && d.routeId === routeId) d.routeId = ''; });
+    const route = db.routes.find(r => r.id === routeId);
+    if (route) { route.driverId = driver.id; route.driver = driver.name; route.driverPhone = driver.phone; driver.busNo = route.busNo; }
+  }
+  driver.routeId = routeId || '';
+}
+function driverForRoute(routeId) {
+  if (!routeId) return null;
+  const route = db.routes.find(r => r.id === routeId);
+  return db.drivers.find(d => d.id === (route && route.driverId)) ||
+    db.drivers.find(d => d.routeId === routeId) || null;
+}
+function minutesAgo(iso) {
+  if (!iso) return null;
+  return Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+}
+function busReplyForStudent(s) {
+  const head = s.name + ' (Class ' + s.className + '-' + s.section + '): ';
+  if (!s.transportRouteId) return head + 'No transport route is assigned. Please contact the school office.';
+  const route = db.routes.find(r => r.id === s.transportRouteId);
+  const driver = driverForRoute(s.transportRouteId);
+  if (!route) return head + 'Transport route not found. Please contact the school office.';
+  if (!driver) return head + 'Bus ' + route.busNo + ' (' + route.name + ') — no driver is assigned yet.';
+  const loc = driver.lastLocation;
+  if (!driver.sharing || !loc)
+    return head + 'Bus ' + (driver.busNo || route.busNo) + ' (' + route.name + ', driver ' + driver.name + ') — the driver is not sharing live location right now.' +
+      (loc ? ' Last seen ' + minutesAgo(loc.updatedAt) + ' min ago.' : '');
+  const mins = minutesAgo(loc.updatedAt);
+  return head + 'Bus ' + (driver.busNo || route.busNo) + ' (' + route.name + ', driver ' + driver.name + ') is live' +
+    (loc.speedKmh != null ? ', speed ' + Math.round(loc.speedKmh) + ' km/h' : '') +
+    ', updated ' + (mins === 0 ? 'just now' : mins + ' min ago') + '.\nLive location: https://maps.google.com/?q=' + loc.lat + ',' + loc.lng;
+}
+function checkBusArrival(driver) {
+  const lat = Number(db.settings.schoolLat), lng = Number(db.settings.schoolLng);
+  if (!db.settings.schoolLat || !db.settings.schoolLng || !isFinite(lat) || !isFinite(lng)) return 0;
+  if (!driver.routeId || !driver.lastLocation) return 0;
+  const radius = Number(db.settings.geofenceRadius) || 500;
+  const dist = haversineM(driver.lastLocation.lat, driver.lastLocation.lng, lat, lng);
+  if (dist > radius) return 0;
+  const route = db.routes.find(r => r.id === driver.routeId);
+  let queued = 0;
+  db.students.filter(s => s.transportRouteId === driver.routeId).forEach(s => {
+    const r = notifyStudentGuardians(s, 'bus-near',
+      { bus: driver.busNo || (route && route.busNo) || '', driver: driver.name },
+      { critical: true, dedupePrefix: 'bus-near:' + driver.routeId + ':' + todayStr(0) + ':' + s.id });
+    queued += r.queued;
+  });
+  return queued;
+}
+
 // ---------- WhatsApp parent commands ----------
 function childMenu(guardian) {
   const kids = guardian.studentIds.map(id => db.students.find(s => s.id === id)).filter(Boolean);
@@ -545,11 +646,13 @@ function pullReply(guardian, cmd) {
     return head + '\nNotices:\n' + (notices.map(n => `- ${n.title}: ${n.body}`).join('\n') || '- none') +
       '\nUpcoming exams:\n' + (exams.map(e => `- ${e.name} ${e.subject} on ${e.date}`).join('\n') || '- none scheduled');
   }
-  return head + 'Send HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES or MENU.';
+  if (cmd === 'bus') return busReplyForStudent(s);
+  return head + 'Send HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES, BUS or MENU.';
 }
 function detectCommand(text) {
   const t = ' ' + String(text || '').toLowerCase().trim() + ' ';
   const has = (...w) => w.some(x => t.includes(x));
+  if (has(' bus', 'location', 'kahan hai', 'kaha hai', 'driver')) return 'bus';
   if (has(' homework', 'ghar ka kaam', 'home work')) return 'homework';
   if (has(' attendance', 'hazri', 'present', 'absent', 'chhutti')) return 'attendance';
   if (has(' fees', ' fee ', 'balance', 'baki', 'payment', 'pay ')) return 'fees';
@@ -558,7 +661,7 @@ function detectCommand(text) {
   if (has(' notice', 'holiday', 'exam date', 'exam kab', 'ptm', 'suchna')) return 'notices';
   return null;
 }
-function handleWhatsAppInbound(fromRaw, textRaw) {
+async function handleWhatsAppInbound(fromRaw, textRaw) {
   const phone = normalizePhone(fromRaw);
   const text = String(textRaw || '').trim();
   const upper = text.toUpperCase();
@@ -609,17 +712,52 @@ function handleWhatsAppInbound(fromRaw, textRaw) {
     else reply = instructions;
   } else if (upper === 'MENU' || upper === 'CHILDREN' || upper === 'HELP' || upper === 'HI' || upper === 'HELLO') {
     const s = activeChild(guardian);
-    reply = `Your children:\n${childMenu(guardian)}\nActive: ${s ? s.name : '-'}. Reply with a number or SWITCH 2 to change child.\nSend HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES. Send STOP to opt out.`;
+    reply = `Your children:\n${childMenu(guardian)}\nActive: ${s ? s.name : '-'}. Reply with a number or SWITCH 2 to change child.\nSend HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES, BUS (live bus location). Send STOP to opt out.`;
   } else if (/^(SWITCH\s*)?[1-9]$/.test(upper)) {
     const idx = Number(upper.replace(/\D/g, '')) - 1;
     const kids = guardian.studentIds.map(id => db.students.find(s => s.id === id)).filter(Boolean);
-    if (kids[idx]) { guardian.activeStudentId = kids[idx].id; reply = `Active child: ${kids[idx].name} (Class ${kids[idx].className}-${kids[idx].section}). Send HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK or NOTICES.`; }
+    if (kids[idx]) { guardian.activeStudentId = kids[idx].id; reply = `Active child: ${kids[idx].name} (Class ${kids[idx].className}-${kids[idx].section}). Send HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES or BUS.`; }
     else reply = 'Invalid choice.\nYour children:\n' + childMenu(guardian);
   } else {
     const cmd = detectCommand(text);
-    reply = cmd ? pullReply(guardian, cmd)
-      : 'I did not understand. Send HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES or MENU.';
-    audit(null, 'guardian-whatsapp-command', phone + ' cmd=' + (cmd || 'unknown') + ' child=' + (activeChild(guardian) || {}).name);
+    if (cmd) reply = pullReply(guardian, cmd);
+    else if (aiConfigured() && !aiCapReached('guardian:' + guardian.id)) {
+      const s = activeChild(guardian);
+      try {
+        const att = attendancePct(s.id), fee = feeForStudent(s.id), mk = marksSummary(s.id);
+        const hw = db.homework.filter(h => h.className === s.className && h.section === s.section)
+          .sort((a, b) => b.date.localeCompare(a.date)).slice(0, 3);
+        const remark = db.remarks.filter(r => r.studentId === s.id && r.published !== false)
+          .sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+        const childContext = [
+          'Child: ' + s.name + ', Class ' + s.className + '-' + s.section,
+          'Attendance: ' + (att.pct === null ? 'not recorded' : att.pct + '%') +
+            (att.last ? ', last day ' + att.last.date + ': ' + att.last.status : ''),
+          'Fees: total ' + money(fee.total) + ', paid ' + money(fee.paid) + ', balance ' + money(fee.balance) +
+            (fee.dueDate ? ', due ' + fee.dueDate : ''),
+          'Marks average: ' + (mk.avg === null ? 'not published' : mk.avg + '%') +
+            (mk.weak.length ? ', weak: ' + mk.weak.map(w => w.subject + ' ' + w.pct + '%').join(', ') : ''),
+          'Homework: ' + (hw.map(h => h.subject + ': ' + h.title + ' (due ' + h.dueDate + ')').join('; ') || 'none'),
+          'Latest teacher remark: ' + (remark ? remark.text : 'none'),
+          'Bus: ' + busReplyForStudent(s),
+        ].join('\n');
+        reply = await callAI([
+          { role: 'system', content: 'You are the WhatsApp assistant of ' + db.settings.schoolName +
+            ' for a verified parent. Answer ONLY about this parent\'s own child using the data below. ' +
+            'Never mention or guess about any other student. Never invent numbers or dates. ' +
+            'If the answer is not in the data, say so and suggest sending HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES or BUS. ' +
+            'Answer in the parent\'s language (English/Hindi/Hinglish), brief, WhatsApp style.\n\n' + childContext },
+          { role: 'user', content: text },
+        ], 500);
+        aiRecordUsage('guardian:' + guardian.id);
+        audit(null, 'guardian-whatsapp-ai', phone + ' child=' + s.name);
+      } catch (e) {
+        reply = 'AI is busy right now, please try again in a while. Or send HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES, BUS or MENU.';
+      }
+    } else {
+      reply = 'I did not understand. Send HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES, BUS or MENU.';
+    }
+    audit(null, 'guardian-whatsapp-command', phone + ' cmd=' + (cmd || 'ai/free-text') + ' child=' + (activeChild(guardian) || {}).name);
   }
   const s = guardian ? activeChild(guardian) : null;
   queueNotification({ guardian, phone, template:'reply', body: reply, studentId: s ? s.id : '',
@@ -675,6 +813,64 @@ function polishRemark(text) {
   if (t) t = t.charAt(0).toUpperCase() + t.slice(1);
   if (t && !/[.!?]$/.test(t)) t += '.';
   return t;
+}
+// ---------- Real AI (free model, OpenAI-compatible; key env-only) ----------
+function aiConfig() {
+  return {
+    key: process.env.AI_API_KEY || '',
+    url: (db.settings.aiApiUrl || process.env.AI_API_URL || 'https://api.groq.com/openai/v1').replace(/\/+$/, ''),
+    model: db.settings.aiModel || process.env.AI_MODEL || 'openai/gpt-oss-20b',
+  };
+}
+function aiConfigured() { return !!aiConfig().key; }
+function aiUsageKey(actorKey) { return todayStr(0) + ':' + actorKey; }
+function aiCallsToday(actorKey) { return (db.aiUsage || {})[aiUsageKey(actorKey)] || 0; }
+function aiCapReached(actorKey) {
+  return aiCallsToday(actorKey) >= (Number(db.settings.aiDailyCap) || 50);
+}
+function aiRecordUsage(actorKey) {
+  if (!db.aiUsage) db.aiUsage = {};
+  const k = aiUsageKey(actorKey);
+  db.aiUsage[k] = (db.aiUsage[k] || 0) + 1;
+  // prune old days
+  const cutoff = addDays(todayStr(0), -35);
+  Object.keys(db.aiUsage).forEach(key => { if (key.slice(0, 10) < cutoff) delete db.aiUsage[key]; });
+}
+async function callAI(messages, maxTokens = 600) {
+  const cfg = aiConfig();
+  if (!cfg.key) throw new Error('AI is not connected (AI_API_KEY env is not set)');
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const body = { model: cfg.model, messages, max_tokens: maxTokens, temperature: 0.4 };
+    if (/gpt-oss/i.test(cfg.model)) body.reasoning_effort = 'low';
+    const r = await fetch(cfg.url + '/chat/completions', { method: 'POST', signal: ctrl.signal,
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + cfg.key },
+      body: JSON.stringify(body) });
+    const data = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error('AI API error ' + r.status + ((data.error && data.error.message) ? ': ' + data.error.message : ''));
+    const text = data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+    if (!text) throw new Error('AI returned an empty answer');
+    return String(text).trim();
+  } finally { clearTimeout(timer); }
+}
+function schoolSummaryContext() {
+  const t = todayStr(0), att = attendanceOn(t), coll = collectionOn(t), fees = feeSummary();
+  const risk = riskRadar().counts;
+  return [
+    'School: ' + db.settings.schoolName + ', academic year ' + (db.settings.academicYear || '-'),
+    'Students: ' + db.students.length + ', Teachers: ' + db.staff.filter(x => x.dept === 'Teacher').length +
+      ', Total staff: ' + db.staff.length,
+    'Today (' + t + ') attendance: present ' + att.present + ', absent ' + att.absent + ', late ' + att.late + ' of ' + att.total,
+    "Today's fee collection: " + money(coll.total) + ' (' + coll.count + ' payments)',
+    'Pending fees: ' + money(fees.pendingAmount) + ' from ' + fees.pendingCount + ' students',
+    'Risk Radar: Red ' + risk.Red + ', Yellow ' + risk.Yellow + ', Green ' + risk.Green,
+    'Drivers: ' + db.drivers.length + ', sharing live GPS now: ' + db.drivers.filter(d => d.sharing).length,
+    'Upcoming exams: ' + (db.exams.filter(e => e.date >= t).sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5)
+      .map(e => e.name + ' Class ' + e.className + ' ' + e.subject + ' on ' + e.date).join('; ') || 'none'),
+    'Recent notice titles: ' + ([...db.notices].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5)
+      .map(n => n.title).join('; ') || 'none'),
+  ].join('\n');
 }
 function studyCoach(student) {
   const mk = marksSummary(student.id);
@@ -791,7 +987,13 @@ function usageData() {
   else if (pct(db.students.length, studentLimit) >= 80) warnings.push('Students at 80%+ of plan limit');
   if (pct(notifMonth, notifCap) >= 100) warnings.push('Notification monthly cap reached (100%)');
   else if (pct(notifMonth, notifCap) >= 80) warnings.push('Notifications at 80%+ of monthly cap');
+  const aiToday = Object.entries(db.aiUsage || {})
+    .filter(([k]) => k.startsWith(todayStr(0) + ':')).reduce((a, [, v]) => a + v, 0);
+  const aiMonth = Object.entries(db.aiUsage || {})
+    .filter(([k]) => k.startsWith(month)).reduce((a, [, v]) => a + v, 0);
   return { plan: sch ? sch.plan : '-', students: db.students.length, studentLimit,
+    ai: { connected: aiConfigured(), model: aiConfig().model, callsToday: aiToday, callsThisMonth: aiMonth,
+      dailyCapPerUser: Number(db.settings.aiDailyCap) || 50 },
     studentsPct: pct(db.students.length, studentLimit),
     notificationsThisMonth: notifMonth, notificationCap: notifCap,
     notificationsPct: pct(notifMonth, notifCap), warnings };
@@ -897,7 +1099,7 @@ function dashboardData(user) {
 }
 
 // ---------- AI Genie (rule-based over live DB) ----------
-function genie(qRaw) {
+function genieRule(qRaw) {
   const q = ' ' + String(qRaw || '').toLowerCase() + ' ';
   const t = todayStr(0);
   const has = (...words) => words.some(w => q.includes(w));
@@ -931,10 +1133,22 @@ function genie(qRaw) {
     return { answer: `There are ${db.staff.length} staff members in total, including ${db.staff.filter(s => s.dept === 'Teacher').length} teachers.`,
       data: db.staff.map(s => ({ Name: s.name, Role: s.designation, Subject: s.subject || '-' })) };
   }
+  if (has('bus kahan', 'bus kaha', 'where is the bus', 'bus location', 'live bus', 'driver kahan', 'bus tracking')) {
+    const sharing = db.drivers.filter(d => d.sharing && d.lastLocation);
+    if (!sharing.length) return { answer: 'No driver is sharing live location right now. Drivers share from their mobile link (Transport → Copy Driver Link → Start Sharing).',
+      data: db.drivers.map(d => ({ Driver: d.name, Bus: d.busNo, Route: (db.routes.find(r => r.id === d.routeId) || {}).name || '-', Status: d.sharing ? 'Sharing' : 'Not sharing' })) };
+    return { answer: sharing.length + ' bus(es) live now:',
+      data: sharing.map(d => ({ Driver: d.name, Bus: d.busNo, Route: (db.routes.find(r => r.id === d.routeId) || {}).name || '-',
+        Speed: d.lastLocation.speedKmh != null ? Math.round(d.lastLocation.speedKmh) + ' km/h' : '-',
+        Updated: minutesAgo(d.lastLocation.updatedAt) + ' min ago',
+        Location: 'https://maps.google.com/?q=' + d.lastLocation.lat + ',' + d.lastLocation.lng })) };
+  }
   if (has('transport', 'bus', 'route')) {
-    return { answer: `There are ${db.routes.length} transport routes. Live GPS tracking will be available once a GPS device is connected.`,
-      data: db.routes.map(r => ({ Route: r.name, Bus: r.busNo, Driver: r.driver,
-        Students: db.students.filter(s => s.transportRouteId === r.id).length })) };
+    const live = db.drivers.filter(d => d.sharing && d.lastLocation).length;
+    return { answer: `There are ${db.routes.length} transport routes and ${db.drivers.length} drivers. ${live} driver(s) sharing live GPS from mobile right now. Ask "where is the bus" for live locations.`,
+      data: db.routes.map(r => { const d = driverForRoute(r.id); return { Route: r.name, Bus: r.busNo,
+        Driver: d ? d.name : (r.driver || '-'), GPS: d && d.sharing ? 'Live' : 'Not sharing',
+        Students: db.students.filter(s => s.transportRouteId === r.id).length }; }) };
   }
   if (has('library', 'book', 'kitab', 'overdue')) {
     const overdue = db.issues.filter(i => i.status === 'Overdue');
@@ -985,7 +1199,31 @@ function genie(qRaw) {
     const pct = att.length ? Math.round(att.filter(a => a.status !== 'Absent').length / att.length * 100) : 0;
     return { answer: `${found.name} — Class ${found.className}-${found.section}, Roll ${found.roll}. Fees status: ${due ? due.status : '-'}, balance ${due ? money(due.amount + (due.penalty || 0) - (due.paidAmount || 0)) : '-'}. Attendance ${pct}%. Parent: ${found.parentName} (${found.parentPhone}).` };
   }
-  return { answer: 'Sorry, I did not understand that. You can ask: "today\'s collection", "pending fees", "defaulters list", "today\'s attendance", "total students", "class-wise students", "how many teachers", "transport routes", "library overdue", "upcoming exams", "recent enquiries", "today\'s homework".' };
+  return { unknown: true, answer: 'Sorry, I did not understand that. You can ask: "today\'s collection", "pending fees", "defaulters list", "today\'s attendance", "total students", "class-wise students", "how many teachers", "transport routes", "library overdue", "upcoming exams", "recent enquiries", "today\'s homework".' };
+}
+
+async function genieSmart(qRaw, user) {
+  const rule = genieRule(qRaw);
+  if (!rule.unknown) return { ...rule, source: 'data' };
+  if (!aiConfigured()) return { answer: rule.answer, source: 'data' };
+  const actorKey = 'user:' + (user ? user.id : 'anon');
+  if (aiCapReached(actorKey))
+    return { answer: rule.answer + ' (Daily AI limit reached for your account — data commands above still work.)', source: 'data' };
+  try {
+    const answer = await callAI([
+      { role: 'system', content: 'You are the AI assistant of ' + db.settings.schoolName + ' School ERP. ' +
+        'Answer in the same language as the user (English, Hindi or Hinglish). Be brief and helpful. ' +
+        'NEVER invent numbers, fees, dates or names. Use ONLY the school summary below for school facts. ' +
+        'If the needed data is not in the summary, say so clearly and suggest the exact Genie command to ask ' +
+        '(e.g. "today\'s collection", "pending fees", "defaulters list", "where is the bus").\n\nSchool summary:\n' +
+        schoolSummaryContext() },
+      { role: 'user', content: String(qRaw || '') },
+    ], 600);
+    aiRecordUsage(actorKey); saveDb();
+    return { answer, source: 'ai' };
+  } catch (e) {
+    return { answer: rule.answer + ' (AI is busy, try again in a while.)', source: 'data', aiError: true };
+  }
 }
 
 // ---------- http ----------
@@ -1041,7 +1279,7 @@ async function handleApi(req, res, url) {
         (msg.extendedTextMessage && msg.extendedTextMessage.text) ||
         (msg.audioMessage && msg.audioMessage.transcript) || data.transcript || '';
       if (!from || !text) return sendJson(res, 400, { error: 'from and text are required' });
-      return sendJson(res, 200, handleWhatsAppInbound(from, text));
+      return sendJson(res, 200, await handleWhatsAppInbound(from, text));
     }
   }
   if (parts[1] === 'whatsapp' && parts[2] === 'status' && method === 'POST') {
@@ -1058,6 +1296,52 @@ async function handleApi(req, res, url) {
     saveDb();
     return sendJson(res, 200, publicNotification(n));
   }
+  // ----- driver mobile GPS (personal token link, no login) -----
+  if (parts[1] === 'driver' && ['me','location','stop'].includes(parts[2])) {
+    const body = method === 'POST' ? await readBody(req) : {};
+    const token = url.searchParams.get('t') || body.t || body.token || req.headers['x-driver-token'];
+    const driver = driverByToken(token);
+    if (!driver) return sendJson(res, 401, { error: 'Invalid or expired driver link. Please ask the school office for a new link.' });
+    const route = db.routes.find(r => r.id === driver.routeId);
+    if (parts[2] === 'me' && method === 'GET') {
+      return sendJson(res, 200, { driver: { name: driver.name, busNo: driver.busNo || (route && route.busNo) || '',
+        routeName: route ? route.name : 'Not assigned', sharing: !!driver.sharing,
+        lastLocation: driver.lastLocation || null, schoolName: db.settings.schoolName } });
+    }
+    if (parts[2] === 'stop' && method === 'POST') {
+      driver.sharing = false; saveDb();
+      return sendJson(res, 200, { ok: true, sharing: false });
+    }
+    if (parts[2] === 'location' && method === 'POST') {
+      const lat = Number(body.lat), lng = Number(body.lng);
+      if (!isFinite(lat) || !isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180)
+        return sendJson(res, 400, { error: 'Invalid location' });
+      const now = Date.now();
+      if (driver.lastLocation && driver.sharing &&
+          now - new Date(driver.lastLocation.updatedAt).getTime() < 1000)
+        return sendJson(res, 200, { ok: true, throttled: true, sharing: true });
+      const speedKmh = body.speed != null && isFinite(Number(body.speed)) ? Math.round(Number(body.speed) * 3.6 * 10) / 10
+        : (body.speedKmh != null && isFinite(Number(body.speedKmh)) ? Number(body.speedKmh) : null);
+      driver.lastLocation = { lat, lng, speedKmh,
+        accuracy: body.accuracy != null && isFinite(Number(body.accuracy)) ? Math.round(Number(body.accuracy)) : null,
+        heading: body.heading != null && isFinite(Number(body.heading)) ? Math.round(Number(body.heading)) : null,
+        updatedAt: nowIso() };
+      driver.sharing = true;
+      const today = todayStr(0);
+      db.locationTrail = db.locationTrail.filter(p => p.date === today);
+      db.locationTrail.push({ id: uid('loc'), driverId: driver.id, routeId: driver.routeId || '',
+        lat, lng, speedKmh, date: today, at: nowIso() });
+      const mine = db.locationTrail.filter(p => p.driverId === driver.id);
+      if (mine.length > 200) {
+        const drop = new Set(mine.slice(0, mine.length - 200).map(p => p.id));
+        db.locationTrail = db.locationTrail.filter(p => !drop.has(p.id));
+      }
+      const arrivalQueued = checkBusArrival(driver);
+      saveDb();
+      return sendJson(res, 200, { ok: true, sharing: true, updatedAt: driver.lastLocation.updatedAt, arrivalQueued });
+    }
+    return sendJson(res, 405, { error: 'Method not allowed' });
+  }
   const user = getSession(req);
   if (!user) return sendJson(res, 401, { error: 'Login required' });
   if (parts[1] === 'logout' && method === 'POST') {
@@ -1067,18 +1351,113 @@ async function handleApi(req, res, url) {
   }
   if (parts[1] === 'me') return sendJson(res, 200, { user: publicUser(user), settings: db.settings });
   if (parts[1] === 'dashboard') return sendJson(res, 200, dashboardData(user));
+  // ----- transport live tracking + drivers -----
+  if (parts[1] === 'transport' && parts[2] === 'live' && method === 'GET') {
+    const all = ['admin','teacher','office','super'].includes(user.role);
+    let routeIds = null;
+    if (!all) {
+      const stu = db.students.find(x => x.id === user.linkedStudentId);
+      routeIds = stu && stu.transportRouteId ? [stu.transportRouteId] : [];
+    }
+    const includePhone = ['admin','office','super'].includes(user.role);
+    const drivers = db.drivers
+      .filter(d => all || routeIds.includes(d.routeId))
+      .map(d => ({ ...publicDriver(d, includePhone),
+        trail: db.locationTrail.filter(p => p.driverId === d.id).slice(-50)
+          .map(p => ({ lat: p.lat, lng: p.lng, at: p.at })) }));
+    const routes = db.routes.filter(r => all || routeIds.includes(r.id)).map(r => {
+      const d = driverForRoute(r.id);
+      return { id: r.id, name: r.name, busNo: r.busNo, startPoint: r.startPoint, endPoint: r.endPoint,
+        driverId: d ? d.id : '', driverName: d ? d.name : (r.driver || ''),
+        studentsCount: db.students.filter(x => x.transportRouteId === r.id).length };
+    });
+    return sendJson(res, 200, { drivers, routes,
+      school: { name: db.settings.schoolName,
+        lat: db.settings.schoolLat ? Number(db.settings.schoolLat) : null,
+        lng: db.settings.schoolLng ? Number(db.settings.schoolLng) : null },
+      serverTime: nowIso() });
+  }
+  if (parts[1] === 'drivers') {
+    const canManage = ['admin','office'].includes(user.role);
+    const includePhone = ['admin','office','super'].includes(user.role);
+    if (method === 'GET' && !parts[2]) {
+      if (!['admin','office','teacher','super'].includes(user.role))
+        return sendJson(res, 403, { error: 'Not allowed' });
+      return sendJson(res, 200, db.drivers.map(d => publicDriver(d, includePhone)));
+    }
+    if (!canManage) return sendJson(res, 403, { error: 'Only Admin / Office can manage drivers' });
+    if (method === 'POST' && !parts[2]) {
+      const body = await readBody(req);
+      if (!body.name) return sendJson(res, 400, { error: 'Driver name is required' });
+      const driver = { id: uid('drv'), name: String(body.name), phone: String(body.phone || ''),
+        licenseNo: String(body.licenseNo || ''), status: 'active', routeId: '', busNo: String(body.busNo || ''),
+        tokenHash: '', tokenCreatedAt: '', lastLocation: null, sharing: false };
+      db.drivers.unshift(driver);
+      if (body.routeId) syncDriverRoute(driver, body.routeId);
+      const token = newDriverToken(driver);
+      audit(user, 'driver-create', driver.name + (driver.routeId ? ' route=' + driver.routeId : ''));
+      saveDb();
+      return sendJson(res, 201, { driver: publicDriver(driver, true), token,
+        link: '/driver.html?t=' + token,
+        note: 'Copy this driver link now and send it to the driver. It is shown only once; regenerate to get a new link.' });
+    }
+    const driver = db.drivers.find(d => d.id === parts[2]);
+    if (!driver) return sendJson(res, 404, { error: 'Driver not found' });
+    if (method === 'PUT' && !parts[3]) {
+      const body = await readBody(req);
+      ['name','phone','licenseNo','busNo'].forEach(k => { if (body[k] !== undefined) driver[k] = String(body[k]); });
+      if (body.status && ['active','inactive'].includes(body.status)) {
+        driver.status = body.status;
+        if (body.status === 'inactive') driver.sharing = false;
+      }
+      if (body.routeId !== undefined) {
+        syncDriverRoute(driver, body.routeId);
+        audit(user, 'driver-assign', driver.name + ' -> ' + (body.routeId || 'unassigned'));
+      } else if (driver.routeId) syncDriverRoute(driver, driver.routeId);
+      audit(user, 'driver-update', driver.name);
+      saveDb();
+      return sendJson(res, 200, publicDriver(driver, true));
+    }
+    if (method === 'POST' && parts[3] === 'assign') {
+      const body = await readBody(req);
+      syncDriverRoute(driver, body.routeId || '');
+      audit(user, 'driver-assign', driver.name + ' -> ' + (body.routeId || 'unassigned'));
+      saveDb();
+      return sendJson(res, 200, publicDriver(driver, true));
+    }
+    if (method === 'POST' && parts[3] === 'regenerate-token') {
+      const token = newDriverToken(driver);
+      audit(user, 'driver-token-regenerate', driver.name);
+      saveDb();
+      return sendJson(res, 200, { driver: publicDriver(driver, true), token,
+        link: '/driver.html?t=' + token,
+        note: 'New driver link. Old link will stop working. Copy and send it to the driver now; it is shown only once.' });
+    }
+    if (method === 'POST' && parts[3] === 'deactivate') {
+      driver.status = 'inactive'; driver.sharing = false;
+      audit(user, 'driver-deactivate', driver.name); saveDb();
+      return sendJson(res, 200, publicDriver(driver, true));
+    }
+    if (method === 'DELETE' && !parts[3]) {
+      syncDriverRoute(driver, '');
+      db.drivers = db.drivers.filter(d => d.id !== driver.id);
+      audit(user, 'driver-delete', driver.name); saveDb();
+      return sendJson(res, 200, { ok: true });
+    }
+    return sendJson(res, 404, { error: 'Unknown driver action' });
+  }
   if (parts[1] === 'genie' && method === 'POST') {
     const body = await readBody(req);
-    return sendJson(res, 200, genie(body.question));
+    return sendJson(res, 200, await genieSmart(body.question, user));
   }
   if (parts[1] === 'settings') {
     if (method === 'GET') return sendJson(res, 200, db.settings);
     if (method === 'PUT') {
       if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only the admin can change settings' });
       const body = await readBody(req);
-      ['schoolName','tagline','theme','academicYear','logoText','upiId','customDomain','schoolLat','schoolLng','razorpayKeyId']
+      ['schoolName','tagline','theme','academicYear','logoText','upiId','customDomain','schoolLat','schoolLng','razorpayKeyId','aiModel','aiApiUrl']
         .forEach(k => { if (body[k] !== undefined) db.settings[k] = String(body[k]); });
-      ['geofenceRadius','quietStart','quietEnd','dailyCap','planLimitStudents','notificationCapMonthly']
+      ['geofenceRadius','quietStart','quietEnd','dailyCap','planLimitStudents','notificationCapMonthly','aiDailyCap']
         .forEach(k => { if (body[k] !== undefined) db.settings[k] = Number(body[k]); });
       ['geofenceEnabled','smsFallbackEnabled'].forEach(k => { if (body[k] !== undefined) db.settings[k] = !!body[k]; });
       audit(user, 'settings-update', Object.keys(body).join(','));
@@ -1465,17 +1844,59 @@ async function handleApi(req, res, url) {
   if (parts[1] === 'ai' && method === 'POST') {
     const body = await readBody(req);
     const sch = currentSchool();
+    if (parts[2] === 'test') {
+      if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only Admin can test AI connection' });
+      const cfg = aiConfig();
+      if (!cfg.key) return sendJson(res, 200, { ok: false, connected: false, model: cfg.model, url: cfg.url,
+        error: 'AI is not connected. Set AI_API_KEY in server env (Coolify) — key is never stored in DB or shown in UI.' });
+      try {
+        const reply = await callAI([{ role: 'user', content: 'Reply with exactly: OK' }], 50);
+        return sendJson(res, 200, { ok: true, connected: true, model: cfg.model, url: cfg.url, reply });
+      } catch (e) {
+        return sendJson(res, 200, { ok: false, connected: true, model: cfg.model, url: cfg.url,
+          error: 'AI test failed: ' + e.message });
+      }
+    }
     if (parts[2] === 'study-coach') {
       if (!featureFlag('aiCoach') || (sch && sch.plan === 'Basic'))
         return sendJson(res, 403, { error: 'AI Coach is not enabled on this plan (Super Admin feature flag / plan)' });
       const student = db.students.find(s => s.id === body.studentId);
       if (!student) return sendJson(res, 404, { error: 'Student not found' });
-      return sendJson(res, 200, studyCoach(student));
+      const base = studyCoach(student);
+      if (aiConfigured() && !aiCapReached('user:' + user.id)) {
+        try {
+          const tips = await callAI([
+            { role: 'system', content: 'You are a school study coach. Give 4-5 short practical study tips in simple Hinglish for a Class ' +
+              student.className + ' student weak in: ' + base.weak.map(w => w.subject + ' (' + w.chapter + ')').join(', ') +
+              '. No marks/fees numbers. Brief bullet points.' },
+            { role: 'user', content: 'Study tips please.' },
+          ], 400);
+          aiRecordUsage('user:' + user.id); saveDb();
+          return sendJson(res, 200, { ...base, aiTips: tips, source: 'ai+rule',
+            note: '7-day plan from marks data (rule-based) + AI tips from free model ' + aiConfig().model + '.' });
+        } catch (e) { /* fall through to rule plan only */ }
+      }
+      return sendJson(res, 200, { ...base, source: 'rule' });
     }
     if (parts[2] === 'doubt') {
       if (!featureFlag('doubtSolver') || (sch && sch.plan === 'Basic'))
         return sendJson(res, 403, { error: 'Doubt Solver is not enabled on this plan (Super Admin feature flag / plan)' });
-      return sendJson(res, 200, doubtSolver(body.question));
+      const base = doubtSolver(body.question);
+      if (base.refused) return sendJson(res, 200, { ...base, source: 'guardrail' });
+      if (aiConfigured() && !aiCapReached('user:' + user.id)) {
+        try {
+          const answer = await callAI([
+            { role: 'system', content: 'You are a school doubt solver for ' + db.settings.schoolName +
+              '. Explain step-by-step in simple Hinglish (Hindi in Roman script mixed with English terms), ' +
+              'with one small example. School-safe only: never give exam paper answers or help in cheating; ' +
+              'teach the concept instead. Keep it under 250 words.' },
+            { role: 'user', content: String(body.question || '') },
+          ], 600);
+          aiRecordUsage('user:' + user.id); saveDb();
+          return sendJson(res, 200, { refused: false, subject: base.subject, answer, source: 'ai' });
+        } catch (e) { /* fall through to template */ }
+      }
+      return sendJson(res, 200, { ...base, source: 'rule' });
     }
     if (parts[2] === 'parent-summary') {
       const student = db.students.find(s => s.id === body.studentId);
@@ -1508,9 +1929,13 @@ async function handleApi(req, res, url) {
         note: 'Key ID in Settings, secret only via RAZORPAY_KEY_SECRET env' },
       upi: { connected: !!db.settings.upiId, upiId: db.settings.upiId || '', note: 'UPI pay links in fee messages when UPI ID is set' },
       cctvAttendance: { enabled: featureFlag('cctvAttendance'), connected: false, note: 'CCTV / face-recognition attendance: not connected (add-on)' },
-      busGps: { connected: false, note: 'Bus GPS: not connected. Arrival-alert template is ready.' },
+      busGps: { connected: true, ready: true, sharing: db.drivers.filter(d => d.sharing).length, drivers: db.drivers.length, note: 'Driver mobile GPS: Ready. Transport me driver assign karo, Copy Driver Link driver ko bhejo, driver mobile par link khol kar Start Sharing dabaye — live location map par dikhegi. School lat/lng Settings me ho to bus school ke paas aane par parents ko alert jayega.' },
       admissionsCrm: { connected: true, note: 'Enquiries pipeline with source/stage is live in Admissions' },
       customDomain: { domain: db.settings.customDomain || '', note: 'White-label name/theme in Settings; custom domain via Coolify/DNS' },
+      ai: { connected: aiConfigured(), model: aiConfig().model, url: aiConfig().url,
+        dailyCapPerUser: Number(db.settings.aiDailyCap) || 50,
+        note: 'Real AI (free model). Key sirf server env AI_API_KEY me rehti hai — DB/UI me kabhi nahi dikhti. ' +
+          'Model/provider Settings se badal sakte ho. Numbers hamesha school data se aate hain, AI sirf open sawalon ke jawab deta hai.' },
       plan: sch ? sch.plan : '-', featureFlags: sch ? sch.featureFlags : {},
     });
   }

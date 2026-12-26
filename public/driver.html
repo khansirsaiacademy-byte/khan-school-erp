@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0a1628">
+<title>Driver Live Location — Khan Sir's AI Academy</title>
+<link rel="icon" href="/logo.jpg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  * { box-sizing: border-box; margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { background: #0a1628; color: #fff; min-height: 100vh; padding: 16px; }
+  .card { max-width: 520px; margin: 0 auto; background: #12233f; border: 1px solid #24406b;
+    border-radius: 18px; padding: 20px; }
+  .logo { width: 72px; height: 72px; border-radius: 50%; display: block; margin: 0 auto 10px;
+    border: 3px solid #f5b301; object-fit: cover; }
+  h1 { font-size: 20px; text-align: center; }
+  .sub { text-align: center; color: #b9c7de; font-size: 14px; margin: 4px 0 16px; }
+  .info { background: #0a1628; border-radius: 12px; padding: 14px; font-size: 16px; line-height: 1.7; }
+  .info b { color: #f5b301; }
+  #map { height: 300px; border-radius: 14px; margin: 16px 0; background: #1b2f52; z-index: 0; }
+  .big-btn { width: 100%; padding: 20px; font-size: 21px; font-weight: 800; border: 0;
+    border-radius: 16px; cursor: pointer; min-height: 68px; }
+  #startBtn { background: #1db954; color: #fff; }
+  #stopBtn { background: #e53935; color: #fff; display: none; }
+  .status { text-align: center; font-size: 16px; margin: 14px 0 4px; min-height: 24px; }
+  .status .live { color: #2ee06f; font-weight: 800; }
+  .meta { text-align: center; color: #b9c7de; font-size: 14px; line-height: 1.7; }
+  .note { background: #3a2f08; border: 1px solid #f5b301; color: #ffe9a8; border-radius: 12px;
+    padding: 12px 14px; font-size: 14.5px; line-height: 1.6; margin-top: 16px; }
+  .error { background: #4a1212; border: 1px solid #e53935; color: #ffd7d7; border-radius: 12px;
+    padding: 16px; font-size: 16px; line-height: 1.6; text-align: center; display: none; }
+</style>
+</head>
+<body>
+<div class="card">
+  <img class="logo" src="/logo.jpg" alt="Khan Sir's AI Academy">
+  <h1 id="schoolName">Khan Sir's AI Academy</h1>
+  <p class="sub">Driver Live Location<br>Driver apni live location yahan se share karein</p>
+
+  <div class="error" id="errorBox"></div>
+
+  <div id="mainBox" style="display:none">
+    <div class="info" id="driverInfo">Loading…</div>
+    <div id="map"></div>
+    <button class="big-btn" id="startBtn">▶ Start Sharing Location</button>
+    <button class="big-btn" id="stopBtn">■ Stop Sharing</button>
+    <p class="status" id="statusText">Location sharing is OFF</p>
+    <p class="meta" id="metaText"></p>
+    <div class="note">
+      <b>Important:</b> Keep this page open and the phone screen ON while driving.
+      If you close this page or lock the phone, live sharing will stop.<br>
+      <b>Zaroori:</b> Gaadi chalate time ye page khula rakhein aur screen ON rakhein.
+      Page band karne ya phone lock karne se location ruk jayegi.
+    </div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+'use strict';
+const token = new URLSearchParams(location.search).get('t') || '';
+const $ = (id) => document.getElementById(id);
+let watchId = null, map = null, marker = null, lastSent = 0, lastPos = null, wakeLock = null;
+
+function showError(msg) {
+  $('errorBox').style.display = 'block';
+  $('errorBox').textContent = msg;
+  $('mainBox').style.display = 'none';
+}
+function initMap(lat, lng) {
+  if (map || typeof L === 'undefined') return;
+  map = L.map('map').setView([lat, lng], 15);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '© OpenStreetMap contributors', maxZoom: 19 }).addTo(map);
+  marker = L.marker([lat, lng]).addTo(map).bindPopup('Your bus').openPopup();
+}
+function moveMarker(lat, lng) {
+  initMap(lat, lng);
+  if (marker) { marker.setLatLng([lat, lng]); map.panTo([lat, lng]); }
+}
+async function loadMe() {
+  if (!token) { showError('This driver link is incomplete. Please ask the school office for your personal driver link.'); return; }
+  try {
+    const r = await fetch('/api/driver/me?t=' + encodeURIComponent(token));
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { showError(d.error || 'Invalid driver link. Please ask the school office for a new link.'); return; }
+    $('schoolName').textContent = d.driver.schoolName || "Khan Sir's AI Academy";
+    document.title = 'Driver Live Location — ' + (d.driver.schoolName || '');
+    $('driverInfo').innerHTML =
+      'Driver: <b>' + escapeHtml(d.driver.name) + '</b><br>' +
+      'Bus: <b>' + escapeHtml(d.driver.busNo || '-') + '</b><br>' +
+      'Route: <b>' + escapeHtml(d.driver.routeName || 'Not assigned') + '</b>';
+    $('mainBox').style.display = 'block';
+    if (d.driver.lastLocation) moveMarker(d.driver.lastLocation.lat, d.driver.lastLocation.lng);
+    else initMap(28.8386, 78.7733); // Moradabad area default until first GPS fix
+    if (d.driver.sharing) $('statusText').innerHTML = 'Sharing was ON. Tap <b>Start Sharing</b> to continue from this phone.';
+  } catch (e) { showError('Network problem. Check internet and reload this page.'); }
+}
+function escapeHtml(s) { return String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function distM(a, b) {
+  const R = 6371000, rad = (x) => x * Math.PI / 180;
+  const h = Math.sin(rad(b.lat - a.lat) / 2) ** 2 +
+    Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(rad(b.lng - a.lng) / 2) ** 2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+async function sendLocation(pos) {
+  const c = pos.coords;
+  const now = Date.now();
+  const here = { lat: c.latitude, lng: c.longitude };
+  moveMarker(here.lat, here.lng);
+  const moved = lastPos ? distM(lastPos, here) : 9999;
+  if (now - lastSent < 8000 && moved < 25) return; // throttle: ~8s or 25m
+  lastSent = now; lastPos = here;
+  try {
+    const r = await fetch('/api/driver/location', { method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ t: token, lat: c.latitude, lng: c.longitude,
+        speed: c.speed, accuracy: c.accuracy, heading: c.heading }) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { $('statusText').textContent = d.error || 'Could not send location.'; return; }
+    $('statusText').innerHTML = '<span class="live">● LIVE</span> — sharing your location';
+    $('metaText').textContent = 'Last sent: ' + new Date().toLocaleTimeString() +
+      ' • GPS accuracy: ±' + Math.round(c.accuracy || 0) + ' m' +
+      (c.speed != null ? ' • Speed: ' + Math.round(c.speed * 3.6) + ' km/h' : '');
+  } catch (e) {
+    $('metaText').textContent = 'Network problem — will retry automatically. Last try: ' + new Date().toLocaleTimeString();
+  }
+}
+async function startSharing() {
+  if (!navigator.geolocation) { $('statusText').textContent = 'This phone/browser does not support GPS location.'; return; }
+  $('startBtn').style.display = 'none';
+  $('stopBtn').style.display = 'block';
+  $('statusText').textContent = 'Waiting for GPS… please allow location permission.';
+  try { if (navigator.wakeLock) wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  watchId = navigator.geolocation.watchPosition(sendLocation, (err) => {
+    $('statusText').textContent = err.code === 1
+      ? 'Location permission denied. Please allow location for this site in browser settings, then tap Start again.'
+      : 'GPS signal problem. Go outside / near a window and wait.';
+    if (err.code === 1) stopUi();
+  }, { enableHighAccuracy: true, maximumAge: 5000, timeout: 20000 });
+}
+function stopUi() {
+  if (watchId !== null) navigator.geolocation.clearWatch(watchId);
+  watchId = null; lastSent = 0; lastPos = null;
+  if (wakeLock) { wakeLock.release().catch(() => {}); wakeLock = null; }
+  $('startBtn').style.display = 'block';
+  $('stopBtn').style.display = 'none';
+}
+async function stopSharing() {
+  stopUi();
+  $('statusText').textContent = 'Location sharing is OFF';
+  $('metaText').textContent = '';
+  try { await fetch('/api/driver/stop', { method: 'POST',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ t: token }) }); } catch (e) {}
+}
+$('startBtn').addEventListener('click', startSharing);
+$('stopBtn').addEventListener('click', stopSharing);
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && watchId !== null && navigator.wakeLock && !wakeLock) {
+    try { wakeLock = await navigator.wakeLock.request('screen'); } catch (e) {}
+  }
+});
+loadMe();
+</script>
+</body>
+</html>
