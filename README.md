@@ -189,3 +189,27 @@ questions (with an AI badge), Doubt Solver (cheating guardrail first), Study
 Coach tips, and verified-parent WhatsApp free-text about their own child only.
 Per-user/guardian daily AI cap (default 50) in Settings; usage in Usage view.
 JSON DB suits a single instance / small school.
+
+## Add-ons Control (Super Admin) + Branding
+
+- **Super Admin → Add-ons Control**: har add-on (WhatsApp, SMS, Razorpay, UPI,
+  CCTV, Bus GPS, Admissions CRM, Custom Domain, Real AI) ke liye Enable/Disable
+  toggle + config form wahi card me. Status 3-state honest hai: `Disabled` /
+  `Enabled — setup pending` / `Connected` — config adhoora ho to Connected kabhi
+  nahi dikhta. Admin ko Add-ons page par sirf status + config dikhta hai, toggle
+  sirf Super Admin ko (API-enforced 403). Disabled add-on asal me kaam nahi
+  karta: WhatsApp queue `Disabled by Super Admin`, Razorpay link 403, UPI link
+  messages se gayab, SMS fallback band, bus live API disabled note, AI disabled
+  par Genie sirf rule-based (LLM call zero), Admissions CRM blocked/hidden.
+  Secrets hamesha env-only: `WHATSAPP_API_KEY`, `SMS_API_KEY`,
+  `RAZORPAY_KEY_SECRET`, `AI_API_KEY` (URLs/Key ID/UPI ID card se set hote hain,
+  env URL override karta hai). WhatsApp webhook:
+  `POST https://smartschool.khansirai.cloud/api/whatsapp/inbound` (card par Copy
+  button). Enable/disable/config audit log me jata hai.
+- **Branding (Super Admin + Admin Settings)**: school name, tagline, logo upload
+  (client-side resize max 512px, server max 300KB image-only), primary/accent
+  colour pickers, live preview. Login page, sidebar, topbar title, favicon,
+  dashboard header, Smart ID / receipt / report card / salary slip print,
+  driver page, Genie greeting aur WhatsApp signature — sab jagah apply hota
+  hai (CSS variables). Public `GET /api/branding` login page ke liye hai;
+  `PUT /api/branding` sirf Admin/Super Admin.

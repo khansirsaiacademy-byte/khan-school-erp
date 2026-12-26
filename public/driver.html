@@ -34,9 +34,9 @@
 </head>
 <body>
 <div class="card">
-  <img class="logo" src="/logo.jpg" alt="Khan Sir's AI Academy">
+  <img class="logo" id="schoolLogo" src="/logo.jpg" alt="School logo">
   <h1 id="schoolName">Khan Sir's AI Academy</h1>
-  <p class="sub">Driver Live Location<br>Driver apni live location yahan se share karein</p>
+  <p class="sub"><span id="schoolTagline">AI Powered School ERP</span><br>Driver Live Location<br>Driver apni live location yahan se share karein</p>
 
   <div class="error" id="errorBox"></div>
 
@@ -79,7 +79,29 @@ function moveMarker(lat, lng) {
   initMap(lat, lng);
   if (marker) { marker.setLatLng([lat, lng]); map.panTo([lat, lng]); }
 }
+async function loadBranding() {
+  try {
+    const r = await fetch('/api/branding');
+    const b = await r.json();
+    if (b.schoolName) {
+      $('schoolName').textContent = b.schoolName;
+      document.title = 'Driver Live Location — ' + b.schoolName;
+    }
+    if (b.tagline) $('schoolTagline').textContent = b.tagline;
+    if (b.logoUrl) $('schoolLogo').src = b.logoUrl;
+    if (b.primaryColor) {
+      document.body.style.background = b.primaryColor;
+      const icon = document.querySelector('link[rel="icon"]');
+      if (icon && b.logoUrl) icon.href = b.logoUrl;
+    }
+    if (b.accentColor) {
+      $('schoolLogo').style.borderColor = b.accentColor;
+      document.querySelectorAll('.info b').forEach(el => el.style.color = b.accentColor);
+    }
+  } catch (e) { /* default branding stays */ }
+}
 async function loadMe() {
+  loadBranding();
   if (!token) { showError('This driver link is incomplete. Please ask the school office for your personal driver link.'); return; }
   try {
     const r = await fetch('/api/driver/me?t=' + encodeURIComponent(token));
@@ -87,6 +109,12 @@ async function loadMe() {
     if (!r.ok) { showError(d.error || 'Invalid driver link. Please ask the school office for a new link.'); return; }
     $('schoolName').textContent = d.driver.schoolName || "Khan Sir's AI Academy";
     document.title = 'Driver Live Location — ' + (d.driver.schoolName || '');
+    if (d.driver.tagline) $('schoolTagline').textContent = d.driver.tagline;
+    if (d.driver.branding && d.driver.branding.logoUrl) $('schoolLogo').src = d.driver.branding.logoUrl;
+    if (d.driver.busGpsEnabled === false) {
+      showError('Bus GPS tracking is disabled by Super Admin. Please contact the school office.');
+      return;
+    }
     $('driverInfo').innerHTML =
       'Driver: <b>' + escapeHtml(d.driver.name) + '</b><br>' +
       'Bus: <b>' + escapeHtml(d.driver.busNo || '-') + '</b><br>' +

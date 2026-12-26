@@ -199,9 +199,15 @@ function seed() {
       billing:{ perStudentRate:50, graceDays:7, status:'active' }, whatsappInstance:'pending setup', invoices:[], createdAt:t },
   ];
   return {
-    settings: { schoolName:"Khan Sir's AI Academy", tagline:'School ERP — AI Powered', theme:'#f5b301', academicYear:'2026-27', logoText:'KS',
-      upiId:'', customDomain:'', geofenceEnabled:false, schoolLat:'', schoolLng:'', geofenceRadius:300,
+    settings: { schoolName:"Khan Sir's AI Academy", tagline:'AI Powered School ERP', theme:'#f5b301', academicYear:'2026-27', logoText:'KS',
+      upiId:'', upiPayeeName:'', customDomain:'', geofenceEnabled:false, schoolLat:'', schoolLng:'', geofenceRadius:300,
       quietStart:20, quietEnd:8, dailyCap:5, smsFallbackEnabled:false, razorpayKeyId:'', aiModel:'', aiApiUrl:'', aiDailyCap:50,
+      whatsappApiUrl:'', smsApiUrl:'',
+      branding:{ schoolName:"Khan Sir's AI Academy", tagline:'AI Powered School ERP', logoDataUrl:'',
+        primaryColor:'#0a1628', accentColor:'#f5b301' },
+      addons:{ whatsapp:{enabled:false}, sms:{enabled:false}, razorpay:{enabled:false}, upi:{enabled:false},
+        cctv:{enabled:false}, busGps:{enabled:true}, admissionsCrm:{enabled:true},
+        customDomain:{enabled:false}, ai:{enabled:true} },
       planLimitStudents:500, notificationCapMonthly:5000, currentSchoolId:'school_1' },
     users, students, staff, enquiries, feeHeads, feeDues, payments, expenses, attendance,
     timetable, exams, marks, homework, onlineClasses, routes, books, issues, notices,
@@ -279,10 +285,41 @@ function ensureDb() {
   let changed = false;
   const set = (obj, k, v) => { if (obj[k] === undefined) { obj[k] = v; changed = true; } };
   db.settings = db.settings || {};
-  const defaults = { upiId:'', customDomain:'', geofenceEnabled:false, schoolLat:'', schoolLng:'', geofenceRadius:300,
+  const defaults = { upiId:'', upiPayeeName:'', customDomain:'', geofenceEnabled:false, schoolLat:'', schoolLng:'', geofenceRadius:300,
     quietStart:20, quietEnd:8, dailyCap:5, smsFallbackEnabled:false, razorpayKeyId:'', aiModel:'', aiApiUrl:'', aiDailyCap:50,
+    whatsappApiUrl:'', smsApiUrl:'',
     planLimitStudents:500, notificationCapMonthly:5000, currentSchoolId:'school_1' };
   Object.entries(defaults).forEach(([k, v]) => set(db.settings, k, v));
+  // branding migration: build from existing schoolName/tagline/theme, keep mirrors in sync
+  if (!db.settings.branding || typeof db.settings.branding !== 'object') {
+    db.settings.branding = { schoolName: db.settings.schoolName || "Khan Sir's AI Academy",
+      tagline: db.settings.tagline || 'AI Powered School ERP', logoDataUrl: '',
+      primaryColor: '#0a1628', accentColor: db.settings.theme || '#f5b301' };
+    changed = true;
+  }
+  const bDef = { schoolName: db.settings.schoolName || "Khan Sir's AI Academy",
+    tagline: db.settings.tagline || 'AI Powered School ERP', logoDataUrl: '',
+    primaryColor: '#0a1628', accentColor: db.settings.theme || '#f5b301' };
+  Object.entries(bDef).forEach(([k, v]) => set(db.settings.branding, k, v));
+  // add-ons migration: already-configured integrations start enabled, rest sensible defaults
+  if (!db.settings.addons || typeof db.settings.addons !== 'object') { db.settings.addons = {}; changed = true; }
+  const sch0 = (db.schools || []).find(x => x.id === db.settings.currentSchoolId) || (db.schools || [])[0];
+  const addonDefaults = {
+    whatsapp: !!((process.env.WHATSAPP_API_URL || db.settings.whatsappApiUrl) && process.env.WHATSAPP_API_KEY),
+    sms: !!(process.env.SMS_API_URL || db.settings.smsApiUrl),
+    razorpay: !!(db.settings.razorpayKeyId && process.env.RAZORPAY_KEY_SECRET),
+    upi: !!db.settings.upiId,
+    cctv: !!(sch0 && sch0.featureFlags && sch0.featureFlags.cctvAttendance),
+    busGps: true, admissionsCrm: true,
+    customDomain: !!db.settings.customDomain, ai: true,
+  };
+  Object.entries(addonDefaults).forEach(([k, v]) => {
+    if (!db.settings.addons[k] || typeof db.settings.addons[k] !== 'object') {
+      db.settings.addons[k] = { enabled: v }; changed = true;
+    } else if (db.settings.addons[k].enabled === undefined) {
+      db.settings.addons[k].enabled = v; changed = true;
+    }
+  });
   if (!db.aiUsage || typeof db.aiUsage !== 'object') { db.aiUsage = {}; changed = true; }
   ['guardians','remarks','notifications','auditLog','schools','drivers','locationTrail'].forEach(k => { if (!Array.isArray(db[k])) { db[k] = []; changed = true; } });
   (db.students || []).forEach((s, i) => set(s, 'studentCode', 'STU-' + String(i + 1).padStart(3, '0')));
@@ -342,6 +379,88 @@ function featureFlag(name) {
   const sch = currentSchool();
   return !sch || !sch.featureFlags || sch.featureFlags[name] !== false;
 }
+// ---------- add-ons (Super Admin enable/disable) + branding ----------
+const ADDON_NAMES = ['whatsapp','sms','razorpay','upi','cctv','busGps','admissionsCrm','customDomain','ai'];
+function addonEnabled(name) {
+  const a = db.settings.addons && db.settings.addons[name];
+  return !!(a && a.enabled);
+}
+function whatsappApiUrl() { return process.env.WHATSAPP_API_URL || db.settings.whatsappApiUrl || ''; }
+function smsApiUrl() { return process.env.SMS_API_URL || db.settings.smsApiUrl || ''; }
+function whatsappConnected() { return addonEnabled('whatsapp') && !!whatsappApiUrl() && !!process.env.WHATSAPP_API_KEY; }
+function smsFallbackReady() {
+  return addonEnabled('sms') && !!db.settings.smsFallbackEnabled && !!smsApiUrl();
+}
+function branding() {
+  const b = db.settings.branding || {};
+  return { schoolName: b.schoolName || db.settings.schoolName || "Khan Sir's AI Academy",
+    tagline: b.tagline || db.settings.tagline || 'AI Powered School ERP',
+    logoDataUrl: b.logoDataUrl || '',
+    primaryColor: b.primaryColor || '#0a1628', accentColor: b.accentColor || db.settings.theme || '#f5b301' };
+}
+function publicBranding() {
+  const b = branding();
+  return { ...b, logoUrl: b.logoDataUrl || '/logo.jpg' };
+}
+function syncBrandingMirrors() {
+  const b = branding();
+  db.settings.schoolName = b.schoolName;
+  db.settings.tagline = b.tagline;
+  db.settings.theme = b.accentColor;
+}
+function addonStatus(name, connected) {
+  if (!addonEnabled(name)) return { status: 'disabled', statusLabel: 'Disabled' };
+  if (connected) return { status: 'connected', statusLabel: 'Connected' };
+  return { status: 'setup-pending', statusLabel: 'Enabled — setup pending' };
+}
+function addonsPayload(user) {
+  const sch = currentSchool();
+  const wa = { enabled: addonEnabled('whatsapp'), connected: whatsappConnected(),
+    apiUrl: db.settings.whatsappApiUrl || '', apiUrlFromEnv: !!process.env.WHATSAPP_API_URL,
+    keySet: !!process.env.WHATSAPP_API_KEY,
+    webhookUrl: 'https://smartschool.khansirai.cloud/api/whatsapp/inbound',
+    note: 'API key sirf server env WHATSAPP_API_KEY me rehti hai (Coolify), yahan kabhi nahi dikhti. ' +
+      'Unofficial WhatsApp tools ke liye sirf spare number use karo, main number kabhi nahi (ban risk). ' +
+      'Webhook URL apne WhatsApp instance (Evolution) me lagao.' };
+  const sms = { enabled: addonEnabled('sms'), connected: addonEnabled('sms') && !!smsApiUrl(),
+    apiUrl: db.settings.smsApiUrl || '', apiUrlFromEnv: !!process.env.SMS_API_URL,
+    keySet: !!process.env.SMS_API_KEY, fallbackEnabled: !!db.settings.smsFallbackEnabled,
+    note: 'SMS API key sirf env SMS_API_KEY me. Fallback ON ho to WhatsApp na jane par SMS jayega.' };
+  const razorpay = { enabled: addonEnabled('razorpay'),
+    connected: addonEnabled('razorpay') && !!db.settings.razorpayKeyId && !!process.env.RAZORPAY_KEY_SECRET,
+    keyId: db.settings.razorpayKeyId || '', keyIdSet: !!db.settings.razorpayKeyId,
+    secretSet: !!process.env.RAZORPAY_KEY_SECRET,
+    note: 'Key ID yahan daalo, secret sirf server env RAZORPAY_KEY_SECRET me (Coolify).' };
+  const upi = { enabled: addonEnabled('upi'), connected: addonEnabled('upi') && !!db.settings.upiId,
+    upiId: db.settings.upiId || '', payeeName: db.settings.upiPayeeName || '',
+    note: 'UPI ID set ho to fees messages me UPI pay link jata hai.' };
+  const cctv = { enabled: addonEnabled('cctv'), connected: false,
+    note: 'CCTV / face-recognition attendance: camera system school me alag se setup hota hai. ' +
+      'Enable karne se sirf flag ON hota hai, camera connect nahi hota.' };
+  const busGps = { enabled: addonEnabled('busGps'), connected: addonEnabled('busGps'), ready: addonEnabled('busGps'),
+    sharing: db.drivers.filter(d => d.sharing).length, drivers: db.drivers.length,
+    note: 'Driver mobile GPS: Transport me driver assign karo, Copy Driver Link driver ko bhejo, ' +
+      'driver mobile par link khol kar Start Sharing dabaye — live location map par dikhegi. ' +
+      'School lat/lng Settings me ho to bus school ke paas aane par parents ko alert jayega.' };
+  const admissionsCrm = { enabled: addonEnabled('admissionsCrm'), connected: addonEnabled('admissionsCrm'),
+    note: 'Enquiries pipeline with source/stage is live in Admissions. Disable karne par Admissions band ho jayega.' };
+  const customDomain = { enabled: addonEnabled('customDomain'), connected: false,
+    domain: db.settings.customDomain || '',
+    note: 'Domain yahan likho, phir DNS me CNAME/A record server ki taraf lagao aur Coolify me domain add karo. ' +
+      'DNS verify hone tak status setup pending rahega.' };
+  const ai = { enabled: addonEnabled('ai'), connected: addonEnabled('ai') && aiConfigured(),
+    model: aiConfig().model, url: aiConfig().url, keySet: !!process.env.AI_API_KEY,
+    dailyCapPerUser: Number(db.settings.aiDailyCap) || 50,
+    note: 'Real AI (free model). Key sirf server env AI_API_KEY me rehti hai — DB/UI me kabhi nahi dikhti. ' +
+      'Disable karne par Genie sirf rule-based data jawab dega, LLM call zero.' };
+  const out = { whatsapp: wa, sms, razorpay, upi, cctv, cctvAttendance: cctv, busGps,
+    admissionsCrm, customDomain, ai,
+    plan: sch ? sch.plan : '-', featureFlags: sch ? sch.featureFlags : {},
+    canManage: !!(user && user.role === 'super') };
+  ADDON_NAMES.forEach(n => Object.assign(out[n], addonStatus(n, out[n].connected)));
+  out.cctvAttendance = out.cctv;
+  return out;
+}
 function studentByCode(code) {
   const c = String(code || '').trim().toUpperCase();
   return db.students.find(s => (s.studentCode || '').toUpperCase() === c || (s.admissionNo || '').toUpperCase() === c || s.id.toUpperCase() === c);
@@ -373,8 +492,9 @@ function feeForStudent(studentId) {
 }
 function upiLink(student, amount) {
   const upi = db.settings.upiId;
-  if (!upi || !(amount > 0)) return '';
-  return 'upi://pay?pa=' + encodeURIComponent(upi) + '&pn=' + encodeURIComponent(db.settings.schoolName) +
+  if (!addonEnabled('upi') || !upi || !(amount > 0)) return '';
+  return 'upi://pay?pa=' + encodeURIComponent(upi) + '&pn=' +
+    encodeURIComponent(db.settings.upiPayeeName || branding().schoolName) +
     '&am=' + amount + '&cu=INR&tn=' + encodeURIComponent('Fees ' + student.name + ' ' + (student.studentCode || ''));
 }
 function riskFor(student) {
@@ -420,7 +540,7 @@ const TEMPLATES = {
 function renderTemplate(template, lang, vars) {
   const t = TEMPLATES[template] || TEMPLATES.reply;
   let body = t[lang] || t.en;
-  const all = { school: db.settings.schoolName, ...vars };
+  const all = { school: branding().schoolName, ...vars };
   Object.entries(all).forEach(([k, v]) => { body = body.split('{' + k + '}').join(String(v ?? '')); });
   return body.replace(/\{[a-zA-Z]+\}/g, '').replace(/\s+/g, ' ').trim();
 }
@@ -433,9 +553,11 @@ function nextMorningIso() {
   return d.toISOString();
 }
 function displayStatus(n) {
+  if (n.status === 'disabled') return 'Disabled by Super Admin';
   if (n.status === 'queued') {
-    if (n.channel === 'sms' && !process.env.SMS_API_URL) return 'Queued (SMS API not connected)';
-    if (n.channel === 'whatsapp' && !(process.env.WHATSAPP_API_URL && process.env.WHATSAPP_API_KEY)) return 'Queued (API not connected)';
+    if (n.channel === 'sms' && !smsApiUrl()) return 'Queued (SMS API not connected)';
+    if (n.channel === 'whatsapp' && !(whatsappApiUrl() && process.env.WHATSAPP_API_KEY) && !smsFallbackReady())
+      return 'Queued (API not connected)';
     return 'Queued';
   }
   return n.status;
@@ -449,11 +571,16 @@ function queueNotification(opts) {
   const existing = db.notifications.find(n => n.dedupeKey === key);
   if (existing) return { notification: existing, deduped: true };
   const lang = (guardian && guardian.language) || opts.lang || 'en';
-  const body = opts.body || renderTemplate(template, lang, vars);
+  let body = opts.body || renderTemplate(template, lang, vars);
+  if (template === 'reply' && body && !body.includes(branding().schoolName))
+    body = body + '\n— ' + branding().schoolName;
   const n = { id: uid('ntf'), dedupeKey: key, to: phone, guardianId: guardian ? guardian.id : '',
     studentId, template, lang, body, channel, critical: !!critical, status: 'queued',
     attempts: 0, scheduledFor: '', createdAt: nowIso(), date: todayStr(0), sentAt: '', error: '' };
-  if (guardian && guardian.optOut && template !== 'otp') {
+  const channelAddon = channel === 'sms' ? 'sms' : 'whatsapp';
+  if (!addonEnabled(channelAddon) && !(channel === 'whatsapp' && smsFallbackReady())) {
+    n.status = 'disabled'; n.error = 'Disabled by Super Admin';
+  } else if (guardian && guardian.optOut && template !== 'otp') {
     n.status = 'opted-out'; n.error = 'Guardian sent STOP';
   } else if (!critical && inQuietHours()) {
     n.status = 'queued-quiet-hours'; n.scheduledFor = nextMorningIso();
@@ -467,20 +594,44 @@ function queueNotification(opts) {
   if (n.status === 'queued') processNotification(n).catch(() => {});
   return { notification: n, deduped: false };
 }
+async function sendViaApi(url, key, n) {
+  const r = await fetch(url, { method:'POST',
+    headers:{ 'Content-Type':'application/json', ...(key ? { Authorization:'Bearer ' + key } : {}) },
+    body: JSON.stringify({ to: n.to, body: n.body, template: n.template, id: n.id }) });
+  return r.ok;
+}
 async function processNotification(n) {
   const isSms = n.channel === 'sms';
-  const url = isSms ? process.env.SMS_API_URL : process.env.WHATSAPP_API_URL;
+  if (!addonEnabled(isSms ? 'sms' : 'whatsapp') && !(n.channel === 'whatsapp' && smsFallbackReady())) {
+    n.status = 'disabled'; n.error = 'Disabled by Super Admin'; saveDb(); return n;
+  }
+  const url = isSms ? smsApiUrl() : whatsappApiUrl();
   const key = isSms ? process.env.SMS_API_KEY : process.env.WHATSAPP_API_KEY;
-  if (!url || (!isSms && !key)) return n; // stays queued, honest
+  const canSend = isSms ? !!url : (addonEnabled('whatsapp') && !!url && !!key);
+  if (!canSend) {
+    // SMS fallback: WhatsApp not connected but fallback ready -> send by SMS
+    if (!isSms && smsFallbackReady()) {
+      try {
+        if (await sendViaApi(smsApiUrl(), process.env.SMS_API_KEY, n)) {
+          n.status = 'sent'; n.sentAt = nowIso(); n.error = ''; n.sentVia = 'sms-fallback'; saveDb(); return n;
+        }
+      } catch (e) { /* stays queued below */ }
+    }
+    return n; // stays queued, honest
+  }
   if (n.attempts >= 3) { n.status = 'failed'; n.error = 'Max retries reached'; saveDb(); return n; }
   n.attempts++;
   try {
-    const r = await fetch(url, { method:'POST',
-      headers:{ 'Content-Type':'application/json', ...(key ? { Authorization:'Bearer ' + key } : {}) },
-      body: JSON.stringify({ to: n.to, body: n.body, template: n.template, id: n.id }) });
-    if (r.ok) { n.status = 'sent'; n.sentAt = nowIso(); n.error = ''; }
-    else { n.status = n.attempts >= 3 ? 'failed' : 'queued'; n.error = 'API error ' + r.status; }
+    if (await sendViaApi(url, key, n)) { n.status = 'sent'; n.sentAt = nowIso(); n.error = ''; }
+    else { n.status = n.attempts >= 3 ? 'failed' : 'queued'; n.error = 'API error'; }
   } catch (e) { n.status = n.attempts >= 3 ? 'failed' : 'queued'; n.error = 'API unreachable'; }
+  if (n.status === 'failed' && !isSms && smsFallbackReady()) {
+    try {
+      if (await sendViaApi(smsApiUrl(), process.env.SMS_API_KEY, n)) {
+        n.status = 'sent'; n.sentAt = nowIso(); n.error = ''; n.sentVia = 'sms-fallback';
+      }
+    } catch (e) { /* stays failed */ }
+  }
   saveDb();
   return n;
 }
@@ -568,6 +719,7 @@ function minutesAgo(iso) {
 }
 function busReplyForStudent(s) {
   const head = s.name + ' (Class ' + s.className + '-' + s.section + '): ';
+  if (!addonEnabled('busGps')) return head + 'Bus GPS tracking is disabled by Super Admin. Please contact the school office.';
   if (!s.transportRouteId) return head + 'No transport route is assigned. Please contact the school office.';
   const route = db.routes.find(r => r.id === s.transportRouteId);
   const driver = driverForRoute(s.transportRouteId);
@@ -583,6 +735,7 @@ function busReplyForStudent(s) {
     ', updated ' + (mins === 0 ? 'just now' : mins + ' min ago') + '.\nLive location: https://maps.google.com/?q=' + loc.lat + ',' + loc.lng;
 }
 function checkBusArrival(driver) {
+  if (!addonEnabled('busGps')) return 0;
   const lat = Number(db.settings.schoolLat), lng = Number(db.settings.schoolLng);
   if (!db.settings.schoolLat || !db.settings.schoolLng || !isFinite(lat) || !isFinite(lng)) return 0;
   if (!driver.routeId || !driver.lastLocation) return 0;
@@ -666,7 +819,7 @@ async function handleWhatsAppInbound(fromRaw, textRaw) {
   const text = String(textRaw || '').trim();
   const upper = text.toUpperCase();
   let guardian = db.guardians.find(g => g.phone === phone);
-  const instructions = `Welcome to ${db.settings.schoolName}. To register as a parent, send: REGISTER <student code> (example: REGISTER STU-001). The student code is on the ID card / fee receipt.`;
+  const instructions = `Welcome to ${branding().schoolName} (${branding().tagline}). To register as a parent, send: REGISTER <student code> (example: REGISTER STU-001). The student code is on the ID card / fee receipt.`;
   let reply;
   const regMatch = upper.match(/^REGISTER\s+([A-Z0-9-]+)/);
   if (regMatch) {
@@ -721,7 +874,7 @@ async function handleWhatsAppInbound(fromRaw, textRaw) {
   } else {
     const cmd = detectCommand(text);
     if (cmd) reply = pullReply(guardian, cmd);
-    else if (aiConfigured() && !aiCapReached('guardian:' + guardian.id)) {
+    else if (addonEnabled('ai') && aiConfigured() && !aiCapReached('guardian:' + guardian.id)) {
       const s = activeChild(guardian);
       try {
         const att = attendancePct(s.id), fee = feeForStudent(s.id), mk = marksSummary(s.id);
@@ -742,7 +895,7 @@ async function handleWhatsAppInbound(fromRaw, textRaw) {
           'Bus: ' + busReplyForStudent(s),
         ].join('\n');
         reply = await callAI([
-          { role: 'system', content: 'You are the WhatsApp assistant of ' + db.settings.schoolName +
+          { role: 'system', content: 'You are the WhatsApp assistant of ' + branding().schoolName + ' (' + branding().tagline + ')' +
             ' for a verified parent. Answer ONLY about this parent\'s own child using the data below. ' +
             'Never mention or guess about any other student. Never invent numbers or dates. ' +
             'If the answer is not in the data, say so and suggest sending HOMEWORK, ATTENDANCE, FEES, REPORT, REMARK, NOTICES or BUS. ' +
@@ -760,6 +913,7 @@ async function handleWhatsAppInbound(fromRaw, textRaw) {
     audit(null, 'guardian-whatsapp-command', phone + ' cmd=' + (cmd || 'ai/free-text') + ' child=' + (activeChild(guardian) || {}).name);
   }
   const s = guardian ? activeChild(guardian) : null;
+  if (reply && !reply.includes(branding().schoolName)) reply = reply + '\n— ' + branding().schoolName;
   queueNotification({ guardian, phone, template:'reply', body: reply, studentId: s ? s.id : '',
     dedupeKey: 'reply:' + phone + ':' + Date.now() + ':' + crypto.randomBytes(3).toString('hex') });
   saveDb();
@@ -858,7 +1012,7 @@ function schoolSummaryContext() {
   const t = todayStr(0), att = attendanceOn(t), coll = collectionOn(t), fees = feeSummary();
   const risk = riskRadar().counts;
   return [
-    'School: ' + db.settings.schoolName + ', academic year ' + (db.settings.academicYear || '-'),
+    'School: ' + branding().schoolName + ' — ' + branding().tagline + ', academic year ' + (db.settings.academicYear || '-'),
     'Students: ' + db.students.length + ', Teachers: ' + db.staff.filter(x => x.dept === 'Teacher').length +
       ', Total staff: ' + db.staff.length,
     'Today (' + t + ') attendance: present ' + att.present + ', absent ' + att.absent + ', late ' + att.late + ' of ' + att.total,
@@ -992,7 +1146,7 @@ function usageData() {
   const aiMonth = Object.entries(db.aiUsage || {})
     .filter(([k]) => k.startsWith(month)).reduce((a, [, v]) => a + v, 0);
   return { plan: sch ? sch.plan : '-', students: db.students.length, studentLimit,
-    ai: { connected: aiConfigured(), model: aiConfig().model, callsToday: aiToday, callsThisMonth: aiMonth,
+    ai: { connected: addonEnabled('ai') && aiConfigured(), enabled: addonEnabled('ai'), model: aiConfig().model, callsToday: aiToday, callsThisMonth: aiMonth,
       dailyCapPerUser: Number(db.settings.aiDailyCap) || 50 },
     studentsPct: pct(db.students.length, studentLimit),
     notificationsThisMonth: notifMonth, notificationCap: notifCap,
@@ -1134,6 +1288,7 @@ function genieRule(qRaw) {
       data: db.staff.map(s => ({ Name: s.name, Role: s.designation, Subject: s.subject || '-' })) };
   }
   if (has('bus kahan', 'bus kaha', 'where is the bus', 'bus location', 'live bus', 'driver kahan', 'bus tracking')) {
+    if (!addonEnabled('busGps')) return { answer: 'Bus GPS tracking is disabled by Super Admin.' };
     const sharing = db.drivers.filter(d => d.sharing && d.lastLocation);
     if (!sharing.length) return { answer: 'No driver is sharing live location right now. Drivers share from their mobile link (Transport → Copy Driver Link → Start Sharing).',
       data: db.drivers.map(d => ({ Driver: d.name, Bus: d.busNo, Route: (db.routes.find(r => r.id === d.routeId) || {}).name || '-', Status: d.sharing ? 'Sharing' : 'Not sharing' })) };
@@ -1161,6 +1316,7 @@ function genieRule(qRaw) {
       data: ex.map(e => ({ Exam: e.name, Class: e.className, Subject: e.subject, Date: e.date })) };
   }
   if (has('admission', 'enquiry', 'enquiries', 'naye admission')) {
+    if (!addonEnabled('admissionsCrm')) return { answer: 'Admissions Enquiry CRM is disabled by Super Admin.' };
     const list = [...db.enquiries].sort((a, b) => b.date.localeCompare(a.date)).slice(0, 8);
     return { answer: `There are ${db.enquiries.length} enquiries in total, ${db.enquiries.filter(e => e.status === 'New').length} of them new. Recent:`,
       data: list.map(e => ({ Student: e.studentName, Class: e.className, Status: e.status, Date: e.date, Source: e.source })) };
@@ -1205,13 +1361,15 @@ function genieRule(qRaw) {
 async function genieSmart(qRaw, user) {
   const rule = genieRule(qRaw);
   if (!rule.unknown) return { ...rule, source: 'data' };
+  if (!addonEnabled('ai'))
+    return { answer: rule.answer + ' (Real AI is disabled by Super Admin — data commands above still work.)', source: 'data' };
   if (!aiConfigured()) return { answer: rule.answer, source: 'data' };
   const actorKey = 'user:' + (user ? user.id : 'anon');
   if (aiCapReached(actorKey))
     return { answer: rule.answer + ' (Daily AI limit reached for your account — data commands above still work.)', source: 'data' };
   try {
     const answer = await callAI([
-      { role: 'system', content: 'You are the AI assistant of ' + db.settings.schoolName + ' School ERP. ' +
+      { role: 'system', content: 'You are the AI assistant of ' + branding().schoolName + ' (' + branding().tagline + '). ' +
         'Answer in the same language as the user (English, Hindi or Hinglish). Be brief and helpful. ' +
         'NEVER invent numbers, fees, dates or names. Use ONLY the school summary below for school facts. ' +
         'If the needed data is not in the summary, say so clearly and suggest the exact Genie command to ask ' +
@@ -1247,6 +1405,9 @@ const MIME = { '.html':'text/html; charset=utf-8', '.js':'text/javascript; chars
 async function handleApi(req, res, url) {
   const parts = url.pathname.split('/').filter(Boolean); // ['api', ...]
   const method = req.method;
+  if (parts[1] === 'branding' && method === 'GET') {
+    return sendJson(res, 200, publicBranding());
+  }
   if (parts[1] === 'login' && method === 'POST') {
     const body = await readBody(req);
     let user = db.users.find(u => u.email.toLowerCase() === String(body.email || '').toLowerCase());
@@ -1306,13 +1467,17 @@ async function handleApi(req, res, url) {
     if (parts[2] === 'me' && method === 'GET') {
       return sendJson(res, 200, { driver: { name: driver.name, busNo: driver.busNo || (route && route.busNo) || '',
         routeName: route ? route.name : 'Not assigned', sharing: !!driver.sharing,
-        lastLocation: driver.lastLocation || null, schoolName: db.settings.schoolName } });
+        lastLocation: driver.lastLocation || null, schoolName: branding().schoolName,
+        tagline: branding().tagline, branding: publicBranding(),
+        busGpsEnabled: addonEnabled('busGps') } });
     }
     if (parts[2] === 'stop' && method === 'POST') {
       driver.sharing = false; saveDb();
       return sendJson(res, 200, { ok: true, sharing: false });
     }
     if (parts[2] === 'location' && method === 'POST') {
+      if (!addonEnabled('busGps'))
+        return sendJson(res, 403, { error: 'Bus GPS tracking is disabled by Super Admin.' });
       const lat = Number(body.lat), lng = Number(body.lng);
       if (!isFinite(lat) || !isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180)
         return sendJson(res, 400, { error: 'Invalid location' });
@@ -1353,6 +1518,10 @@ async function handleApi(req, res, url) {
   if (parts[1] === 'dashboard') return sendJson(res, 200, dashboardData(user));
   // ----- transport live tracking + drivers -----
   if (parts[1] === 'transport' && parts[2] === 'live' && method === 'GET') {
+    if (!addonEnabled('busGps'))
+      return sendJson(res, 200, { disabled: true, drivers: [], routes: [],
+        note: 'Bus GPS tracking is disabled by Super Admin. Super Admin can enable it from Add-ons Control.',
+        school: { name: branding().schoolName, lat: null, lng: null }, serverTime: nowIso() });
     const all = ['admin','teacher','office','super'].includes(user.role);
     let routeIds = null;
     if (!all) {
@@ -1372,7 +1541,7 @@ async function handleApi(req, res, url) {
         studentsCount: db.students.filter(x => x.transportRouteId === r.id).length };
     });
     return sendJson(res, 200, { drivers, routes,
-      school: { name: db.settings.schoolName,
+      school: { name: branding().schoolName,
         lat: db.settings.schoolLat ? Number(db.settings.schoolLat) : null,
         lng: db.settings.schoolLng ? Number(db.settings.schoolLng) : null },
       serverTime: nowIso() });
@@ -1455,14 +1624,133 @@ async function handleApi(req, res, url) {
     if (method === 'PUT') {
       if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only the admin can change settings' });
       const body = await readBody(req);
-      ['schoolName','tagline','theme','academicYear','logoText','upiId','customDomain','schoolLat','schoolLng','razorpayKeyId','aiModel','aiApiUrl']
+      if (body.schoolName !== undefined && !String(body.schoolName).trim())
+        return sendJson(res, 400, { error: 'School name cannot be empty' });
+      if (body.theme !== undefined && body.theme && !/^#[0-9a-fA-F]{6}$/.test(String(body.theme)))
+        return sendJson(res, 400, { error: 'Theme colour must be a hex colour like #f5b301' });
+      ['schoolName','tagline','theme','academicYear','logoText','upiId','upiPayeeName','customDomain','schoolLat','schoolLng','razorpayKeyId','aiModel','aiApiUrl','whatsappApiUrl','smsApiUrl']
         .forEach(k => { if (body[k] !== undefined) db.settings[k] = String(body[k]); });
+      if (!db.settings.branding) db.settings.branding = {};
+      if (body.schoolName !== undefined) db.settings.branding.schoolName = String(body.schoolName).trim();
+      if (body.tagline !== undefined) db.settings.branding.tagline = String(body.tagline);
+      if (body.theme !== undefined) db.settings.branding.accentColor = String(body.theme);
       ['geofenceRadius','quietStart','quietEnd','dailyCap','planLimitStudents','notificationCapMonthly','aiDailyCap']
         .forEach(k => { if (body[k] !== undefined) db.settings[k] = Number(body[k]); });
       ['geofenceEnabled','smsFallbackEnabled'].forEach(k => { if (body[k] !== undefined) db.settings[k] = !!body[k]; });
       audit(user, 'settings-update', Object.keys(body).join(','));
       saveDb(); return sendJson(res, 200, db.settings);
     }
+  }
+  if (parts[1] === 'branding' && method === 'PUT') {
+    if (!['admin','super'].includes(user.role))
+      return sendJson(res, 403, { error: 'Only Admin / Super Admin can change branding' });
+    const body = await readBody(req);
+    const cur = branding();
+    const next = { ...cur };
+    if (body.schoolName !== undefined) {
+      if (!String(body.schoolName).trim()) return sendJson(res, 400, { error: 'School name cannot be empty' });
+      next.schoolName = String(body.schoolName).trim().slice(0, 120);
+    }
+    if (body.tagline !== undefined) next.tagline = String(body.tagline).slice(0, 160);
+    ['primaryColor','accentColor'].forEach(k => {
+      if (body[k] !== undefined) {
+        if (!/^#[0-9a-fA-F]{6}$/.test(String(body[k]))) next[k] = null;
+        else next[k] = String(body[k]).toLowerCase();
+      }
+    });
+    if (next.primaryColor === null || next.accentColor === null)
+      return sendJson(res, 400, { error: 'Colours must be hex like #0a1628 / #f5b301' });
+    if (body.logoDataUrl !== undefined) {
+      const v = String(body.logoDataUrl || '');
+      if (v) {
+        const m = v.match(/^data:image\/(png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/);
+        if (!m) return sendJson(res, 400, { error: 'Logo must be a PNG/JPG/WebP/GIF image' });
+        const bytes = Math.floor(m[2].length * 3 / 4);
+        if (bytes > 300 * 1024) return sendJson(res, 400, { error: 'Logo is too large (max 300KB). Please use a smaller image.' });
+      }
+      next.logoDataUrl = v;
+    }
+    db.settings.branding = next;
+    syncBrandingMirrors();
+    const sch = currentSchool(); if (sch) sch.name = next.schoolName;
+    audit(user, 'branding-update', Object.keys(body).join(',') + ' name=' + next.schoolName);
+    saveDb();
+    return sendJson(res, 200, { branding: publicBranding(), settings: db.settings });
+  }
+  // ----- add-ons control (Super Admin enable/disable + config) -----
+  if (parts[1] === 'addons' && parts[2] && (method === 'PUT' || method === 'POST')) {
+    if (user.role !== 'super')
+      return sendJson(res, 403, { error: 'Only Super Admin can enable/disable add-ons' });
+    const name = parts[2];
+    if (!ADDON_NAMES.includes(name)) return sendJson(res, 404, { error: 'Unknown add-on' });
+    const body = await readBody(req);
+    if (!db.settings.addons[name]) db.settings.addons[name] = { enabled: false };
+    const changedFields = [];
+    const validUrl = (v) => !v || /^https?:\/\//i.test(String(v));
+    if (name === 'whatsapp' && body.apiUrl !== undefined) {
+      if (!validUrl(body.apiUrl)) return sendJson(res, 400, { error: 'WhatsApp API URL must start with http:// or https://' });
+      db.settings.whatsappApiUrl = String(body.apiUrl).trim(); changedFields.push('apiUrl');
+    }
+    if (name === 'sms') {
+      if (body.apiUrl !== undefined) {
+        if (!validUrl(body.apiUrl)) return sendJson(res, 400, { error: 'SMS API URL must start with http:// or https://' });
+        db.settings.smsApiUrl = String(body.apiUrl).trim(); changedFields.push('apiUrl');
+      }
+      if (body.fallbackEnabled !== undefined) {
+        db.settings.smsFallbackEnabled = !!body.fallbackEnabled; changedFields.push('fallbackEnabled');
+      }
+    }
+    if (name === 'razorpay' && body.keyId !== undefined) {
+      db.settings.razorpayKeyId = String(body.keyId).trim(); changedFields.push('keyId');
+    }
+    if (name === 'upi') {
+      if (body.upiId !== undefined) { db.settings.upiId = String(body.upiId).trim(); changedFields.push('upiId'); }
+      if (body.payeeName !== undefined) { db.settings.upiPayeeName = String(body.payeeName).trim(); changedFields.push('payeeName'); }
+    }
+    if (name === 'customDomain' && body.domain !== undefined) {
+      const d = String(body.domain).trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/$/, '');
+      if (d && !/^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(d))
+        return sendJson(res, 400, { error: 'Enter a valid domain like school.example.com' });
+      db.settings.customDomain = d; changedFields.push('domain');
+    }
+    if (name === 'ai') {
+      if (body.model !== undefined) { db.settings.aiModel = String(body.model).trim(); changedFields.push('model'); }
+      if (body.apiUrl !== undefined) {
+        if (!validUrl(body.apiUrl)) return sendJson(res, 400, { error: 'AI provider URL must start with http:// or https://' });
+        db.settings.aiApiUrl = String(body.apiUrl).trim(); changedFields.push('apiUrl');
+      }
+      if (body.dailyCap !== undefined) {
+        db.settings.aiDailyCap = Math.max(1, Number(body.dailyCap) || 50); changedFields.push('dailyCap');
+      }
+    }
+    let toggled = null;
+    if (body.enabled !== undefined) {
+      const was = !!db.settings.addons[name].enabled;
+      db.settings.addons[name].enabled = !!body.enabled;
+      if (was !== !!body.enabled) toggled = !!body.enabled;
+      if (name === 'cctv') {
+        const sch = currentSchool();
+        if (sch) { sch.featureFlags = sch.featureFlags || {}; sch.featureFlags.cctvAttendance = !!body.enabled; }
+      }
+      if (name === 'busGps' && !body.enabled) db.drivers.forEach(d => { d.sharing = false; });
+    }
+    if (toggled !== null)
+      audit(user, toggled ? 'addon-enable' : 'addon-disable', name);
+    if (changedFields.length)
+      audit(user, 'addon-config', name + ' fields=' + changedFields.join(','));
+    saveDb();
+    // revive notifications that were held only because the add-on was disabled
+    if (toggled === true && (name === 'whatsapp' || name === 'sms')) {
+      let revived = 0;
+      db.notifications.forEach(n => {
+        if (n.status === 'disabled' && (n.channel === name || (name === 'sms' && smsFallbackReady()))) {
+          n.status = 'queued'; n.error = ''; revived++;
+        }
+      });
+      if (revived) { audit(user, 'addon-revive-notifications', name + ' revived=' + revived); saveDb(); }
+      processQueue().catch(() => {});
+    }
+    return sendJson(res, 200, addonsPayload(user));
   }
   if (parts[1] === 'search') {
     const q = (url.searchParams.get('q') || '').toLowerCase();
@@ -1542,6 +1830,8 @@ async function handleApi(req, res, url) {
     return sendJson(res, 200, { saved, summary: attendanceOn(date, type), parentsInformed });
   }
   if (parts[1] === 'enquiries' && parts[3] === 'convert' && method === 'POST') {
+    if (!addonEnabled('admissionsCrm'))
+      return sendJson(res, 403, { error: 'Admissions Enquiry CRM is disabled by Super Admin' });
     if (!canWrite(user, 'enquiries')) return sendJson(res, 403, { error: 'You do not have permission' });
     const enq = db.enquiries.find(e => e.id === parts[2]);
     if (!enq) return sendJson(res, 404, { error: 'Enquiry not found' });
@@ -1589,14 +1879,11 @@ async function handleApi(req, res, url) {
     const msg = { id: uid('msg'), channel: body.channel || 'WhatsApp', template: body.template || 'General',
       recipientGroup: body.recipientGroup || 'All Parents', body: body.body || '', date: todayStr(0),
       status: 'Queued (API not connected)' };
-    if (process.env.WHATSAPP_API_URL && process.env.WHATSAPP_API_KEY && msg.channel === 'WhatsApp') {
-      try {
-        const r = await fetch(process.env.WHATSAPP_API_URL, { method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + process.env.WHATSAPP_API_KEY },
-          body: JSON.stringify({ template: msg.template, recipientGroup: msg.recipientGroup, body: msg.body }) });
-        msg.status = r.ok ? 'Sent via WhatsApp API' : 'Failed (API error ' + r.status + ')';
-      } catch (e) { msg.status = 'Failed (API unreachable)'; }
-    }
+    if (msg.channel === 'WhatsApp' && !addonEnabled('whatsapp') && !smsFallbackReady())
+      msg.status = 'Disabled by Super Admin';
+    else if (msg.channel === 'SMS' && !addonEnabled('sms'))
+      msg.status = 'Disabled by Super Admin';
+    // actual delivery happens through the notification queue below (per guardian)
     db.messages.unshift(msg);
     let queued = 0; const seen = new Set();
     db.students.forEach(st => verifiedGuardiansFor(st.id).forEach(g => {
@@ -1681,8 +1968,8 @@ async function handleApi(req, res, url) {
     const counts = {};
     db.notifications.forEach(n => counts[n.status] = (counts[n.status] || 0) + 1);
     return sendJson(res, 200, { counts, total: db.notifications.length,
-      whatsappConnected: !!(process.env.WHATSAPP_API_URL && process.env.WHATSAPP_API_KEY),
-      smsConnected: !!process.env.SMS_API_URL,
+      whatsappConnected: whatsappConnected(), whatsappEnabled: addonEnabled('whatsapp'),
+      smsConnected: addonEnabled('sms') && !!smsApiUrl(), smsEnabled: addonEnabled('sms'),
       list: db.notifications.slice(0, 200).map(publicNotification) });
   }
   if (parts[1] === 'notifications' && parts[2] === 'retry' && method === 'POST') {
@@ -1845,8 +2132,10 @@ async function handleApi(req, res, url) {
     const body = await readBody(req);
     const sch = currentSchool();
     if (parts[2] === 'test') {
-      if (user.role !== 'admin') return sendJson(res, 403, { error: 'Only Admin can test AI connection' });
+      if (!['admin','super'].includes(user.role)) return sendJson(res, 403, { error: 'Only Admin / Super Admin can test AI connection' });
       const cfg = aiConfig();
+      if (!addonEnabled('ai')) return sendJson(res, 200, { ok: false, connected: false, enabled: false,
+        model: cfg.model, url: cfg.url, error: 'Real AI is disabled by Super Admin. Enable it from Add-ons Control.' });
       if (!cfg.key) return sendJson(res, 200, { ok: false, connected: false, model: cfg.model, url: cfg.url,
         error: 'AI is not connected. Set AI_API_KEY in server env (Coolify) — key is never stored in DB or shown in UI.' });
       try {
@@ -1863,7 +2152,7 @@ async function handleApi(req, res, url) {
       const student = db.students.find(s => s.id === body.studentId);
       if (!student) return sendJson(res, 404, { error: 'Student not found' });
       const base = studyCoach(student);
-      if (aiConfigured() && !aiCapReached('user:' + user.id)) {
+      if (addonEnabled('ai') && aiConfigured() && !aiCapReached('user:' + user.id)) {
         try {
           const tips = await callAI([
             { role: 'system', content: 'You are a school study coach. Give 4-5 short practical study tips in simple Hinglish for a Class ' +
@@ -1883,10 +2172,10 @@ async function handleApi(req, res, url) {
         return sendJson(res, 403, { error: 'Doubt Solver is not enabled on this plan (Super Admin feature flag / plan)' });
       const base = doubtSolver(body.question);
       if (base.refused) return sendJson(res, 200, { ...base, source: 'guardrail' });
-      if (aiConfigured() && !aiCapReached('user:' + user.id)) {
+      if (addonEnabled('ai') && aiConfigured() && !aiCapReached('user:' + user.id)) {
         try {
           const answer = await callAI([
-            { role: 'system', content: 'You are a school doubt solver for ' + db.settings.schoolName +
+            { role: 'system', content: 'You are a school doubt solver for ' + branding().schoolName +
               '. Explain step-by-step in simple Hinglish (Hindi in Roman script mixed with English terms), ' +
               'with one small example. School-safe only: never give exam paper answers or help in cheating; ' +
               'teach the concept instead. Keep it under 250 words.' },
@@ -1916,28 +2205,9 @@ async function handleApi(req, res, url) {
     return sendJson(res, 404, { error: 'Unknown AI module' });
   }
   // ----- add-ons / integrations status -----
-  if (parts[1] === 'addons' && method === 'GET') {
+  if (parts[1] === 'addons' && method === 'GET' && !parts[2]) {
     if (!['admin','super'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
-    const sch = currentSchool();
-    return sendJson(res, 200, {
-      whatsapp: { connected: !!(process.env.WHATSAPP_API_URL && process.env.WHATSAPP_API_KEY),
-        note: 'Needs WHATSAPP_API_URL + WHATSAPP_API_KEY env (spare number only for unofficial tools). Webhook: POST /api/whatsapp/inbound' },
-      sms: { connected: !!process.env.SMS_API_URL, fallbackEnabled: !!db.settings.smsFallbackEnabled,
-        note: 'SMS fallback needs SMS_API_URL (+ SMS_API_KEY) env / Android gateway' },
-      razorpay: { connected: !!(db.settings.razorpayKeyId && process.env.RAZORPAY_KEY_SECRET),
-        keyIdSet: !!db.settings.razorpayKeyId, secretSet: !!process.env.RAZORPAY_KEY_SECRET,
-        note: 'Key ID in Settings, secret only via RAZORPAY_KEY_SECRET env' },
-      upi: { connected: !!db.settings.upiId, upiId: db.settings.upiId || '', note: 'UPI pay links in fee messages when UPI ID is set' },
-      cctvAttendance: { enabled: featureFlag('cctvAttendance'), connected: false, note: 'CCTV / face-recognition attendance: not connected (add-on)' },
-      busGps: { connected: true, ready: true, sharing: db.drivers.filter(d => d.sharing).length, drivers: db.drivers.length, note: 'Driver mobile GPS: Ready. Transport me driver assign karo, Copy Driver Link driver ko bhejo, driver mobile par link khol kar Start Sharing dabaye — live location map par dikhegi. School lat/lng Settings me ho to bus school ke paas aane par parents ko alert jayega.' },
-      admissionsCrm: { connected: true, note: 'Enquiries pipeline with source/stage is live in Admissions' },
-      customDomain: { domain: db.settings.customDomain || '', note: 'White-label name/theme in Settings; custom domain via Coolify/DNS' },
-      ai: { connected: aiConfigured(), model: aiConfig().model, url: aiConfig().url,
-        dailyCapPerUser: Number(db.settings.aiDailyCap) || 50,
-        note: 'Real AI (free model). Key sirf server env AI_API_KEY me rehti hai — DB/UI me kabhi nahi dikhti. ' +
-          'Model/provider Settings se badal sakte ho. Numbers hamesha school data se aate hain, AI sirf open sawalon ke jawab deta hai.' },
-      plan: sch ? sch.plan : '-', featureFlags: sch ? sch.featureFlags : {},
-    });
+    return sendJson(res, 200, addonsPayload(user));
   }
   if (parts[1] === 'razorpay' && parts[2] === 'payment-link' && method === 'POST') {
     if (!['admin','office'].includes(user.role)) return sendJson(res, 403, { error: 'Not allowed' });
@@ -1945,6 +2215,8 @@ async function handleApi(req, res, url) {
     const student = db.students.find(s => s.id === body.studentId);
     if (!student) return sendJson(res, 404, { error: 'Student not found' });
     const amount = Number(body.amount) || feeForStudent(student.id).balance;
+    if (!addonEnabled('razorpay'))
+      return sendJson(res, 403, { error: 'Razorpay Online Fees is disabled by Super Admin' });
     if (!db.settings.razorpayKeyId || !process.env.RAZORPAY_KEY_SECRET)
       return sendJson(res, 400, { error: 'Razorpay is not connected. Set Key ID in Settings and RAZORPAY_KEY_SECRET env on the server. No payment link was created.' });
     try {
@@ -1994,7 +2266,13 @@ async function handleApi(req, res, url) {
     if (method === 'PUT') {
       const body = await readBody(req);
       if (body.plan && ['Basic','Pro','AI-Max'].includes(body.plan)) school.plan = body.plan;
-      if (body.featureFlags) school.featureFlags = { ...school.featureFlags, ...body.featureFlags };
+      if (body.featureFlags) {
+        school.featureFlags = { ...school.featureFlags, ...body.featureFlags };
+        if (school.id === db.settings.currentSchoolId && body.featureFlags.cctvAttendance !== undefined) {
+          if (!db.settings.addons.cctv) db.settings.addons.cctv = {};
+          db.settings.addons.cctv.enabled = !!body.featureFlags.cctvAttendance;
+        }
+      }
       if (body.usageCaps) school.usageCaps = { ...school.usageCaps, ...body.usageCaps };
       if (body.billing) school.billing = { ...school.billing, ...body.billing };
       if (body.name) school.name = body.name;
@@ -2031,6 +2309,8 @@ async function handleApi(req, res, url) {
 
   // generic CRUD
   const resource = parts[1];
+  if (resource === 'enquiries' && !addonEnabled('admissionsCrm'))
+    return sendJson(res, 403, { error: 'Admissions Enquiry CRM is disabled by Super Admin' });
   if (RESOURCES.includes(resource)) {
     if (method === 'GET' && !parts[2]) {
       let list = visibleList(user, resource, db[resource]);
@@ -2131,10 +2411,36 @@ async function handleApi(req, res, url) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
   try {
-    if (url.pathname === '/health') return sendJson(res, 200, { ok: true, app: "Khan Sir's AI Academy — School ERP", date: todayStr(0) });
+    if (url.pathname === '/health') return sendJson(res, 200, { ok: true, app: branding().schoolName + ' — School ERP', date: todayStr(0) });
     if (url.pathname.startsWith('/api/')) return await handleApi(req, res, url);
     let file = url.pathname === '/' ? '/index.html' : url.pathname;
     const filePath = path.join(PUBLIC_DIR, path.normalize(file));
+    const escHtml = (v) => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    if ((file === '/index.html' || file === '/driver.html') && fs.existsSync(filePath)) {
+      const b = branding();
+      let html = fs.readFileSync(filePath, 'utf8');
+      html = html.replace(/<title>[^<]*<\/title>/,
+        '<title>' + escHtml(b.schoolName) + ' — ' + escHtml(b.tagline) + '<\/title>');
+      if (b.logoDataUrl)
+        html = html.replace('<link rel="icon" href="/logo.jpg">',
+          '<link rel="icon" href="' + b.logoDataUrl + '">');
+      html = html.replace('content="#0f4c81"', 'content="' + b.primaryColor + '"');
+      html = html.replace('content="#0a1628"', 'content="' + b.primaryColor + '"');
+      res.writeHead(200, { 'Content-Type': MIME['.html'], 'Cache-Control': 'no-cache' });
+      return res.end(html);
+    }
+    if (file === '/manifest.webmanifest' && fs.existsSync(filePath)) {
+      try {
+        const man = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+        const b = branding();
+        man.name = b.schoolName + ' — School ERP';
+        man.short_name = b.schoolName.slice(0, 24);
+        man.theme_color = b.primaryColor;
+        res.writeHead(200, { 'Content-Type': MIME['.webmanifest'], 'Cache-Control': 'no-cache' });
+        return res.end(JSON.stringify(man));
+      } catch (e) { /* fall through to static */ }
+    }
     if (!filePath.startsWith(PUBLIC_DIR) || !fs.existsSync(filePath) || fs.statSync(filePath).isDirectory()) {
       const idx = path.join(PUBLIC_DIR, 'index.html');
       res.writeHead(200, { 'Content-Type': MIME['.html'] });

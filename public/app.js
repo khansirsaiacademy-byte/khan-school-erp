@@ -18,6 +18,45 @@ const OFFICE_WRITE = ['students','feeHeads','feeDues','payments','expenses','enq
 const canWrite = (res) => ME && (ME.role === 'admin' || (ME.role === 'teacher' && TEACHER_WRITE.includes(res)) ||
   (ME.role === 'office' && OFFICE_WRITE.includes(res)));
 const isAdmin = () => ME && ME.role === 'admin';
+let BRANDING = null;
+function branding() {
+  const b = (SETTINGS && SETTINGS.branding) || BRANDING || {};
+  return { schoolName: b.schoolName || (SETTINGS && SETTINGS.schoolName) || "Khan Sir's AI Academy",
+    tagline: b.tagline || (SETTINGS && SETTINGS.tagline) || 'AI Powered School ERP',
+    logoDataUrl: b.logoDataUrl || '', logoUrl: b.logoUrl || b.logoDataUrl || '/logo.jpg',
+    primaryColor: b.primaryColor || '#0a1628',
+    accentColor: b.accentColor || (SETTINGS && SETTINGS.theme) || '#f5b301' };
+}
+const logoSrc = () => branding().logoUrl;
+function shade(hex, amt) {
+  const n = parseInt(String(hex).replace('#', ''), 16);
+  if (isNaN(n)) return hex;
+  const c = (v) => Math.max(0, Math.min(255, v + amt));
+  return '#' + [c(n >> 16), c((n >> 8) & 255), c(n & 255)]
+    .map(v => v.toString(16).padStart(2, '0')).join('');
+}
+function applyBranding() {
+  const b = branding();
+  const root = document.documentElement.style;
+  root.setProperty('--navy', b.primaryColor);
+  root.setProperty('--navy2', shade(b.primaryColor, 22));
+  root.setProperty('--gold', b.accentColor);
+  document.title = b.schoolName + ' — ' + b.tagline;
+  let icon = document.querySelector('link[rel="icon"]');
+  if (!icon) { icon = document.createElement('link'); icon.rel = 'icon'; document.head.appendChild(icon); }
+  icon.href = b.logoUrl;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute('content', b.primaryColor);
+}
+async function loadBranding() {
+  try { BRANDING = await api('/api/branding'); } catch (e) { /* keep defaults */ }
+  applyBranding();
+  return BRANDING;
+}
+function addonOn(name) {
+  const a = SETTINGS && SETTINGS.addons && SETTINGS.addons[name];
+  return !a || a.enabled !== false;
+}
 function badge(status) {
   const s = String(status || '');
   const cls = /paid|present|active|admitted|returned|sent/i.test(s) ? 'green'
@@ -74,10 +113,11 @@ const actionBtns = (resource, id, editFn, refreshName) => canWrite(resource) || 
 
 // ---------- login ----------
 function renderLogin() {
-  document.title = "Khan Sir's AI Academy — School ERP";
+  applyBranding();
+  const b = branding();
   $('#app').innerHTML = `<div class="login-wrap"><div class="login-card">
-    <img class="logo" src="/logo.jpg" alt="Khan Sir's AI Academy">
-    <h1>Khan Sir's AI Academy</h1><p class="sub">School ERP — AI Powered<br>Log in with your email and password</p>
+    <img class="logo" src="${esc(b.logoUrl)}" alt="${esc(b.schoolName)}">
+    <h1>${esc(b.schoolName)}</h1><p class="sub">${esc(b.tagline)}<br>Log in with your email and password</p>
     <p style="text-align:center;color:var(--muted);font-size:12.5px;margin-bottom:14px">Parents: WhatsApp only — send <b>REGISTER &lt;student code&gt;</b> to the school number.</p>
     <form id="login-form">
       <div class="field"><label>Email</label><input id="li-email" type="email" placeholder="your@email.com" required></div>
@@ -89,7 +129,7 @@ function renderLogin() {
       ME = d.user; SETTINGS = d.settings; renderShell(); }
     catch (err) { toast(err.message); } };
 }
-async function logout() { await api('/api/logout', { method: 'POST' }); ME = null; renderLogin(); }
+async function logout() { await api('/api/logout', { method: 'POST' }); ME = null; await loadBranding(); renderLogin(); }
 
 // ---------- shell ----------
 const NAV = [
@@ -119,17 +159,15 @@ const NAV = [
   ['addons','🔌','Add-ons / Integrations',['admin','super']],
   ['settings','⚙️','Settings & Users',['admin']],
 ];
-function applyTheme() {
-  if (SETTINGS && SETTINGS.theme) document.documentElement.style.setProperty('--gold', SETTINGS.theme);
-  if (SETTINGS) document.title = SETTINGS.schoolName + ' — School ERP';
-}
+function applyTheme() { applyBranding(); }
 function renderShell() {
   applyTheme();
-  const nav = NAV.filter(n => n[3].includes(ME.role));
+  const nav = NAV.filter(n => n[3].includes(ME.role))
+    .filter(n => n[0] !== 'admissions' || addonOn('admissionsCrm'));
   if (!nav.find(n => n[0] === VIEW)) VIEW = 'dashboard';
   $('#app').innerHTML = `<div class="layout">
     <aside class="sidebar" id="sidebar">
-      <div class="brand"><img src="/logo.jpg" alt="logo"><div><b>${esc(SETTINGS.schoolName)}</b><span>School ERP • ${esc(SETTINGS.academicYear)}</span></div></div>
+      <div class="brand"><img src="${esc(logoSrc())}" alt="logo"><div><b>${esc(branding().schoolName)}</b><span>${esc(branding().tagline)} • ${esc(SETTINGS.academicYear)}</span></div></div>
       <nav class="nav">${nav.map(n => `<button data-view="${n[0]}" class="${VIEW === n[0] ? 'active' : ''}" onclick="go('${n[0]}')">${n[1]} ${n[2]}</button>`).join('')}</nav>
       <div class="side-foot"><b style="color:#fff">${esc(ME.name)}</b><br>${esc(ME.role)} • ${esc(ME.email)}
         <br><button onclick="logout()">Logout</button></div>
@@ -194,6 +232,8 @@ async function viewDashboard() {
   }
   const maxBar = Math.max(...d.collectionLast7.map(x => x.total), 1);
   $('#view').innerHTML = `
+    <div class="brand-head"><img src="${esc(logoSrc())}" alt="logo">
+      <div><b>${esc(branding().schoolName)}</b><span>${esc(branding().tagline)}</span></div></div>
     <div class="cards">
       <div class="stat"><div class="n">${d.stats.students}</div><div class="l">🎓 Students</div></div>
       <div class="stat"><div class="n">${d.stats.teachers}</div><div class="l">👩‍🏫 Teachers</div></div>
@@ -208,7 +248,8 @@ async function viewDashboard() {
       <div class="stat"><div class="n">${d.riskCounts ? d.riskCounts.Red : '-'}</div><div class="l">🔴 Red-Zone Risk Students</div></div>
       <div class="stat"><div class="n">${d.pendingApprovals ?? 0}</div><div class="l">✅ Pending Guardian Approvals</div></div>
     </div>
-    <div class="genie-box"><h3>✨ AI Genie — ask in plain language</h3>
+    <div class="genie-box"><h3>✨ AI Genie — ${esc(branding().schoolName)}</h3>
+      <p style="opacity:.85;font-size:13.5px">Welcome to ${esc(branding().schoolName)}. Ask in plain language.</p>
       <p style="opacity:.85;font-size:13.5px">No need to open reports — just type your question.</p>
       <div class="chips">${['What is today\'s collection?','How much fee is pending?','Show defaulters list','What is today\'s attendance?','Class-wise students','Upcoming exams']
         .map(q => `<button class="chip" onclick="go('genie');setTimeout(()=>askGenie('${q}'),350)">${q}</button>`).join('')}</div>
@@ -233,7 +274,8 @@ async function viewDashboard() {
 const genieHistory = [];
 async function viewGenie() {
   $('#view').innerHTML = `
-    <div class="genie-box"><h3>✨ AI Genie</h3>
+    <div class="genie-box"><h3>✨ AI Genie — ${esc(branding().schoolName)}</h3>
+      <p style="opacity:.85;font-size:13.5px">Welcome to ${esc(branding().schoolName)} (${esc(branding().tagline)}).</p>
       <p style="opacity:.85;font-size:13.5px">Numbers always come from live school data. Open questions are answered by Real AI (free model) with an AI badge. Hindi me bhi poochh sakte ho.</p>
       <div class="chips">${['Today\'s collection','Pending fees','Defaulters list','Today\'s attendance','Total students','Class-wise students','How many teachers','Transport routes','Library overdue','Upcoming exams','Recent enquiries','Today\'s homework']
         .map(q => `<button class="chip" onclick="askGenie('${q}')">${q}</button>`).join('')}</div>
@@ -377,8 +419,8 @@ async function studentProfile(id) {
 }
 function printIdCard(id) {
   const s = stuCache.find(x => x.id === id) || window._profileStudent;
-  printHtml(`<div class="id-card"><div class="head"><img src="/logo.jpg"><div>
-    <b>${esc(SETTINGS.schoolName)}</b><br><small>Student Smart ID Card • ${esc(SETTINGS.academicYear)}</small></div></div>
+  printHtml(`<div class="id-card"><div class="head"><img src="${esc(logoSrc())}"><div>
+    <b>${esc(branding().schoolName)}</b><br><small>${esc(branding().tagline)} • Student Smart ID Card • ${esc(SETTINGS.academicYear)}</small></div></div>
     <div class="body"><b style="font-size:17px">${esc(s.name)}</b><br>
     Class: ${esc(s.className)}-${esc(s.section)} &nbsp; Roll: ${esc(s.roll)}<br>
     Admission No: ${esc(s.admissionNo)}<br>Parent: ${esc(s.parentName)}<br>Phone: ${esc(s.parentPhone)}<br>
@@ -538,14 +580,14 @@ function printReceipt(id) {
   const p = feeData.payments.find(x => x.id === id);
   const s = stuCache.find(x => x.id === p.studentId) || {};
   printHtml(`<div class="receipt"><div style="text-align:center">
-    <img src="/logo.jpg" style="width:64px;height:64px;border-radius:50%;object-fit:cover">
-    <h2>${esc(SETTINGS.schoolName)}</h2><p>Fee Receipt • ${esc(SETTINGS.academicYear)}</p></div><hr style="margin:14px 0">
+    <img src="${esc(logoSrc())}" style="width:64px;height:64px;border-radius:50%;object-fit:cover">
+    <h2>${esc(branding().schoolName)}</h2><p>${esc(branding().tagline)}<br>Fee Receipt • ${esc(SETTINGS.academicYear)}</p></div><hr style="margin:14px 0">
     <p style="line-height:2"><b>Receipt No:</b> ${esc(p.receiptNo)} &nbsp; <b>Date:</b> ${esc(p.date)}<br>
     <b>Student:</b> ${esc(s.name || '')} (Class ${esc(s.className || '')}-${esc(s.section || '')})<br>
     <b>Head:</b> ${esc(p.head)}<br><b>Mode:</b> ${esc(p.mode)}<br>
     <b>Amount:</b> ${money(p.amount)} &nbsp; <b>Penalty:</b> ${money(p.penalty)}<br>
     <b style="font-size:18px">Total: ${money(p.amount + (p.penalty || 0))}</b></p>
-    <p style="margin-top:20px;color:#666">Thank you! — ${esc(SETTINGS.schoolName)}</p></div>`);
+    <p style="margin-top:20px;color:#666">Thank you! — ${esc(branding().schoolName)}</p></div>`);
 }
 
 // ---------- timetable ----------
@@ -649,8 +691,8 @@ async function showReportCard(studentId, examName) {
   const d = await api('/api/reportcard/' + studentId + '?exam=' + encodeURIComponent(examName || 'Unit Test 1'));
   const s = d.student;
   const html = `<div class="receipt"><div style="text-align:center">
-      <img src="/logo.jpg" style="width:60px;height:60px;border-radius:50%;object-fit:cover">
-      <h2>${esc(SETTINGS.schoolName)}</h2><p>Report Card — ${esc(d.examName)} • ${esc(SETTINGS.academicYear)}</p></div>
+      <img src="${esc(logoSrc())}" style="width:60px;height:60px;border-radius:50%;object-fit:cover">
+      <h2>${esc(branding().schoolName)}</h2><p>${esc(branding().tagline)}<br>Report Card — ${esc(d.examName)} • ${esc(SETTINGS.academicYear)}</p></div>
     <p style="margin:14px 0"><b>${esc(s.name)}</b> • Class ${esc(s.className)}-${esc(s.section)} • Roll ${esc(s.roll)} • ${esc(s.admissionNo)}</p>
     ${d.rows.length ? table(['Subject','Marks','Max','%'], d.rows.map(r =>
       `<tr><td>${esc(r.subject)}</td><td><b>${r.marks}</b></td><td>${r.maxMarks}</td><td>${Math.round(r.marks / r.maxMarks * 100)}%</td></tr>`))
@@ -743,6 +785,11 @@ async function viewTransport() {
     api('/api/transport/live'), api('/api/routes'), api('/api/students')]);
   liveCache = live; routeCache = routes; stuCache = students;
   driverCache = live.drivers;
+  if (live.disabled) {
+    $('#view').innerHTML = `<div class="panel"><h3>🚌 Transport & Live Bus</h3>
+      <p style="color:var(--muted);font-size:14px;line-height:1.6">⚠️ ${esc(live.note || 'Bus GPS tracking is disabled by Super Admin.')}</p></div>`;
+    return;
+  }
   const isParentView = ['parent','student'].includes(ME.role);
   $('#view').innerHTML = `
     <div class="panel"><div class="toolbar"><h3 style="margin:0">📍 ${isParentView ? 'My Bus — Live Location' : 'Live Bus Tracking (Driver Mobile GPS)'}</h3>
@@ -1134,25 +1181,116 @@ function printSlip(id) {
   const p = payrollCache.find(x => x.id === id);
   const s = staffCache.find(x => x.id === p.staffId) || {};
   printHtml(`<div class="receipt"><div style="text-align:center">
-    <img src="/logo.jpg" style="width:60px;height:60px;border-radius:50%;object-fit:cover">
-    <h2>${esc(SETTINGS.schoolName)}</h2><p>Salary Slip — ${esc(p.month)}</p></div><hr style="margin:14px 0">
+    <img src="${esc(logoSrc())}" style="width:60px;height:60px;border-radius:50%;object-fit:cover">
+    <h2>${esc(branding().schoolName)}</h2><p>${esc(branding().tagline)}<br>Salary Slip — ${esc(p.month)}</p></div><hr style="margin:14px 0">
     <p style="line-height:2"><b>Employee:</b> ${esc(s.name || '')} (${esc(s.designation || '')})<br>
     <b>Base Salary:</b> ${money(p.base)}<br><b>Allowances:</b> ${money(p.allowances)}<br>
     <b>Deductions:</b> ${money(p.deductions)}<br>
     <b style="font-size:18px">Net Salary: ${money(p.net)}</b><br><b>Status:</b> ${esc(p.status)}</p></div>`);
 }
 
+
+// ---------- branding (logo / name / tagline / colours) ----------
+let pendingLogoDataUrl = null; // null = unchanged, '' = removed
+function brandingFormHtml(prefix) {
+  const b = branding();
+  return `<div class="panel"><h3>🎨 Branding — Logo, Name, Tagline, Colours</h3>
+    <div class="brand-preview" id="${prefix}-preview" style="background:linear-gradient(150deg,${esc(b.primaryColor)},${esc(shade(b.primaryColor, 22))})">
+      <img id="${prefix}-preview-logo" src="${esc(b.logoUrl)}" alt="logo">
+      <div><b id="${prefix}-preview-name">${esc(b.schoolName)}</b>
+      <span id="${prefix}-preview-tagline" style="color:${esc(b.accentColor)}">${esc(b.tagline)}</span></div>
+    </div>
+    <form id="${prefix}-branding-form"><div class="form-grid">
+      <div class="full"><label>School Name *</label><input id="${prefix}-b-name" value="${esc(b.schoolName)}" required></div>
+      <div class="full"><label>Tagline</label><input id="${prefix}-b-tagline" value="${esc(b.tagline)}"></div>
+      <div class="full"><label>Logo Image (PNG/JPG, auto-resized, max 300KB)</label>
+        <input id="${prefix}-b-logo-file" type="file" accept="image/png,image/jpeg,image/webp,image/gif">
+        <div style="margin-top:8px;display:flex;gap:8px;align-items:center">
+          <img id="${prefix}-b-logo-img" src="${esc(b.logoUrl)}" style="width:54px;height:54px;border-radius:50%;object-fit:cover;border:2px solid var(--gold)">
+          <button type="button" class="btn small ghost" onclick="removeBrandingLogo('${prefix}')">Remove Logo (default)</button>
+        </div></div>
+      <div><label>Primary Colour (sidebar / login)</label>
+        <input id="${prefix}-b-primary" type="color" value="${esc(b.primaryColor)}" style="height:42px;padding:3px"></div>
+      <div><label>Accent Colour (gold / buttons)</label>
+        <input id="${prefix}-b-accent" type="color" value="${esc(b.accentColor)}" style="height:42px;padding:3px"></div>
+    </div>
+    <div class="modal-actions"><button class="btn gold" type="submit">Save Branding</button></div></form>
+    <p style="color:var(--muted);font-size:13px">Logo, name, tagline aur colours login page, sidebar, dashboard,
+    Smart ID, receipt, report card, driver page aur WhatsApp messages — sab jagah apply honge.</p>
+  </div>`;
+}
+function removeBrandingLogo(prefix) {
+  pendingLogoDataUrl = '';
+  const img = $('#' + prefix + '-b-logo-img'); if (img) img.src = '/logo.jpg';
+  const pv = $('#' + prefix + '-preview-logo'); if (pv) pv.src = '/logo.jpg';
+  toast('Logo removed — Save Branding dabao');
+}
+function bindBrandingForm(prefix, afterSave) {
+  pendingLogoDataUrl = null;
+  const updPreview = () => {
+    const name = $('#' + prefix + '-b-name').value, tag = $('#' + prefix + '-b-tagline').value;
+    const prim = $('#' + prefix + '-b-primary').value, acc = $('#' + prefix + '-b-accent').value;
+    $('#' + prefix + '-preview-name').textContent = name;
+    const t = $('#' + prefix + '-preview-tagline'); t.textContent = tag; t.style.color = acc;
+    $('#' + prefix + '-preview').style.background =
+      'linear-gradient(150deg,' + prim + ',' + shade(prim, 22) + ')';
+  };
+  ['b-name','b-tagline','b-primary','b-accent'].forEach(k =>
+    $('#' + prefix + '-' + k).addEventListener('input', updPreview));
+  $('#' + prefix + '-b-logo-file').addEventListener('change', (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) { toast('Sirf image file chalegi (PNG/JPG)'); return; }
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        // client-side resize/compress: max 512px, target <= 300KB
+        let size = 512, quality = 0.88, out = '';
+        for (let attempt = 0; attempt < 8; attempt++) {
+          const scale = Math.min(1, size / Math.max(img.width, img.height));
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(img.width * scale));
+          canvas.height = Math.max(1, Math.round(img.height * scale));
+          canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+          out = canvas.toDataURL(file.type === 'image/png' ? 'image/png' : 'image/jpeg', quality);
+          if (out.length * 3 / 4 <= 300 * 1024) break;
+          if (quality > 0.5) quality -= 0.15; else size = Math.round(size * 0.7);
+        }
+        if (out.length * 3 / 4 > 300 * 1024) { toast('Logo bahut bada hai (max 300KB) — chhoti image try karo'); return; }
+        pendingLogoDataUrl = out;
+        $('#' + prefix + '-b-logo-img').src = out;
+        $('#' + prefix + '-preview-logo').src = out;
+        toast('Logo ready — Save Branding dabao');
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+  $('#' + prefix + '-branding-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const body = { schoolName: $('#' + prefix + '-b-name').value.trim(),
+      tagline: $('#' + prefix + '-b-tagline').value.trim(),
+      primaryColor: $('#' + prefix + '-b-primary').value,
+      accentColor: $('#' + prefix + '-b-accent').value };
+    if (!body.schoolName) { toast('School name khali nahi ho sakta'); return; }
+    if (pendingLogoDataUrl !== null) body.logoDataUrl = pendingLogoDataUrl;
+    try {
+      const d = await api('/api/branding', { method: 'PUT', body });
+      BRANDING = d.branding; SETTINGS = d.settings; pendingLogoDataUrl = null;
+      applyBranding(); toast('Branding saved ✓ — sab jagah apply ho gaya');
+      if (afterSave) afterSave();
+    } catch (err) { toast(err.message); }
+  };
+}
+
 // ---------- settings & users ----------
 let userCache = [];
 async function viewSettings() {
   userCache = await api('/api/users');
-  $('#view').innerHTML = `
+  $('#view').innerHTML = brandingFormHtml('st') + `
     <div class="grid2">
-    <div class="panel"><h3>🏫 School Branding (White-Label)</h3>
+    <div class="panel"><h3>🏫 School Settings</h3>
       <form id="settings-form"><div class="form-grid">
-        <div class="full"><label>School Name</label><input id="s-name" value="${esc(SETTINGS.schoolName)}"></div>
-        <div class="full"><label>Tagline</label><input id="s-tagline" value="${esc(SETTINGS.tagline)}"></div>
-        <div><label>Theme Colour</label><input id="s-theme" type="color" value="${esc(SETTINGS.theme)}" style="height:42px;padding:3px"></div>
         <div><label>Academic Year</label><input id="s-year" value="${esc(SETTINGS.academicYear)}"></div>
         <div><label>Logo Initials</label><input id="s-logo" value="${esc(SETTINGS.logoText)}"></div>
         <div><label>UPI ID (fee pay links)</label><input id="s-upi" value="${esc(SETTINGS.upiId || '')}" placeholder="school@upi"></div>
@@ -1174,8 +1312,7 @@ async function viewSettings() {
         <div><label>SMS Fallback</label><select id="s-sms">
           <option value="false" ${!SETTINGS.smsFallbackEnabled ? 'selected' : ''}>OFF</option>
           <option value="true" ${SETTINGS.smsFallbackEnabled ? 'selected' : ''}>ON (needs SMS API env)</option></select></div>
-      </div><div class="modal-actions"><button class="btn gold" type="submit">Save Branding</button></div></form>
-      <p style="color:var(--muted);font-size:13px">Name and colour apply instantly to the sidebar, login page and title.</p>
+      </div><div class="modal-actions"><button class="btn gold" type="submit">Save Settings</button></div></form>
     </div>
     <div class="panel"><div class="toolbar"><h3 style="margin:0">👤 Users</h3><div class="spacer"></div>
       <button class="btn gold" onclick="userForm()">+ Add User</button></div>
@@ -1185,9 +1322,9 @@ async function viewSettings() {
       <p style="color:var(--muted);font-size:13px;margin-top:10px">Demo passwords are in the README.
       In production, set the ADMIN_PASSWORD env variable and reset demo user passwords from here.</p>
     </div></div>`;
+  bindBrandingForm('st', () => { renderShell(); go('settings'); });
   $('#settings-form').onsubmit = async (e) => { e.preventDefault();
     SETTINGS = await api('/api/settings', { method: 'PUT', body: {
-      schoolName: $('#s-name').value, tagline: $('#s-tagline').value, theme: $('#s-theme').value,
       academicYear: $('#s-year').value, logoText: $('#s-logo').value,
       upiId: $('#s-upi').value, customDomain: $('#s-domain').value, razorpayKeyId: $('#s-razorpay').value,
       quietStart: Number($('#s-quiet-start').value), quietEnd: Number($('#s-quiet-end').value),
@@ -1195,7 +1332,7 @@ async function viewSettings() {
       schoolLat: $('#s-lat').value, schoolLng: $('#s-lng').value,
       geofenceRadius: Number($('#s-radius').value), smsFallbackEnabled: $('#s-sms').value === 'true',
       aiModel: $('#s-ai-model').value, aiApiUrl: $('#s-ai-url').value, aiDailyCap: Number($('#s-ai-cap').value) } });
-    toast('Branding saved ✓'); renderShell(); go('settings'); };
+    toast('Settings saved ✓'); renderShell(); go('settings'); };
 }
 function userForm(id) {
   const u = userCache.find(x => x.id === id) || { role: 'teacher' };
@@ -1562,7 +1699,14 @@ async function viewUsage() {
 let schoolCache = [];
 async function viewSuperAdmin() {
   schoolCache = await api('/api/schools');
-  $('#view').innerHTML = `
+  const addons = await api('/api/addons');
+  $('#view').innerHTML = brandingFormHtml('sa') +
+    `<div class="panel"><h3>🔌 Add-ons Control — Super Admin Enable / Disable</h3>
+      <p style="color:var(--muted);font-size:13px;margin-bottom:6px">Yahan se har add-on enable/disable karo aur config bharo.
+      Admin ko sirf status dikhega, toggle nahi. Enabled lekin config adhoora ho to status
+      <b>Enabled — setup pending</b> rahega, fake Connected kabhi nahi.</p>
+      <div class="addon-grid">${addonCardsHtml(addons)}</div>
+    </div>` + `
     <div class="panel"><div class="toolbar"><h3 style="margin:0">🏫 Schools (${schoolCache.length})</h3><div class="spacer"></div>
       <button class="btn ghost" onclick="seedDemoSchool()">Seed Demo School</button>
       <button class="btn gold" onclick="schoolForm()">+ New School</button></div>
@@ -1584,6 +1728,7 @@ async function viewSuperAdmin() {
             <button class="btn small danger" onclick="schoolDelete('${s.id}','${esc(s.slug)}')">Delete</button>
           </td></tr>`))}
     </div>`;
+  bindBrandingForm('sa', () => { renderShell(); go('superAdmin'); });
 }
 function schoolForm() {
   openForm('New School Onboarding', [
@@ -1643,24 +1788,115 @@ async function schoolDelete(id, slug) {
 }
 
 // ---------- add-ons ----------
+const ADDON_META = [
+  ['ai','🤖','Real AI (Free Model)'],
+  ['whatsapp','💬','WhatsApp API'],
+  ['sms','📱','SMS Fallback'],
+  ['razorpay','💳','Razorpay Online Fees'],
+  ['upi','🏦','UPI Pay Links'],
+  ['cctv','📹','CCTV / Face Attendance'],
+  ['busGps','🚌','Bus GPS + Arrival Alert'],
+  ['admissionsCrm','📝','Admissions Enquiry CRM'],
+  ['customDomain','🌐','Custom Domain / White-Label'],
+];
+function addonBadge(a) {
+  if (a.status === 'connected') return '<span class="badge green">Connected</span>';
+  if (a.status === 'setup-pending') return '<span class="badge gold">Enabled — setup pending</span>';
+  return '<span class="badge grey">Disabled</span>';
+}
+function addonConfigHtml(name, a, canManage) {
+  const dis = canManage ? '' : 'disabled';
+  const field = (label, id, value, ph) =>
+    `<div><label>${label}</label><input id="addon-${name}-${id}" value="${esc(value || '')}" placeholder="${esc(ph || '')}" ${dis}></div>`;
+  let h = '';
+  if (name === 'whatsapp') h =
+    field('WhatsApp API URL' + (a.apiUrlFromEnv ? ' (env se aa raha hai)' : ''), 'apiUrl', a.apiUrl, 'https://your-evolution-server/message/sendText/instance') +
+    `<div><label>Webhook URL (WhatsApp instance me lagao)</label>
+      <div style="display:flex;gap:6px"><input id="addon-whatsapp-webhook" readonly value="${esc(a.webhookUrl)}">
+      <button type="button" class="btn small ghost" onclick="copyAddonWebhook()">📋 Copy</button></div></div>
+     <p class="addon-note">API key: ${a.keySet ? '✅ env me set hai' : '⚠️ env WHATSAPP_API_KEY set nahi hai (Coolify me daalo)'}</p>`;
+  else if (name === 'sms') h =
+    field('SMS API URL' + (a.apiUrlFromEnv ? ' (env se aa raha hai)' : ''), 'apiUrl', a.apiUrl, 'https://sms-gateway/send') +
+    `<div><label>WhatsApp fail ho to SMS fallback</label><select id="addon-sms-fallbackEnabled" ${dis}>
+      <option value="false" ${!a.fallbackEnabled ? 'selected' : ''}>OFF</option>
+      <option value="true" ${a.fallbackEnabled ? 'selected' : ''}>ON</option></select></div>
+     <p class="addon-note">SMS key: ${a.keySet ? '✅ env me set hai' : 'env SMS_API_KEY set nahi (gateway ko chahiye to Coolify me daalo)'}</p>`;
+  else if (name === 'razorpay') h =
+    field('Razorpay Key ID', 'keyId', a.keyId, 'rzp_live_...') +
+    `<p class="addon-note">Secret: ${a.secretSet ? '✅ env me set hai' : '⚠️ env RAZORPAY_KEY_SECRET set nahi hai (Coolify me daalo)'}</p>`;
+  else if (name === 'upi') h =
+    field('UPI ID', 'upiId', a.upiId, 'school@upi') +
+    field('Payee Name', 'payeeName', a.payeeName, branding().schoolName);
+  else if (name === 'customDomain') h =
+    field('Custom Domain', 'domain', a.domain, 'school.example.com') +
+    `<p class="addon-note">DNS: domain ka CNAME/A record server ki taraf lagao, phir Coolify me ye domain add karo (SSL auto).</p>`;
+  else if (name === 'ai') h =
+    field('AI Model (free model)', 'model', a.model, 'openai/gpt-oss-20b') +
+    field('AI Provider URL', 'apiUrl', a.url, 'https://api.groq.com/openai/v1') +
+    `<p class="addon-note">API key: ${a.keySet ? '✅ env me set hai' : '⚠️ env AI_API_KEY set nahi hai (Coolify me daalo)'} • Daily cap/user: ${a.dailyCapPerUser}</p>
+     <button type="button" class="btn small gold" onclick="testAiUi()">🤖 Test AI Connection</button>
+     <span id="ai-test-out" style="margin-left:8px;font-size:13.5px"></span>`;
+  else if (name === 'busGps') h =
+    `<p class="addon-note">Drivers: ${a.drivers} • Live sharing now: ${a.sharing}. Transport page se driver assign karke Driver Link bhejo.</p>`;
+  else if (name === 'cctv') h =
+    `<p class="addon-note">Flag: ${a.enabled ? 'ON' : 'OFF'} — camera system alag setup hai, enable se camera connect nahi hota.</p>`;
+  if (canManage && ['whatsapp','sms','razorpay','upi','customDomain','ai'].includes(name))
+    h += `<div style="margin-top:10px"><button type="button" class="btn small gold" onclick="saveAddonConfig('${name}')">💾 Save Config</button></div>`;
+  return h;
+}
+function addonCardsHtml(d) {
+  const canManage = !!d.canManage;
+  return ADDON_META.map(([name, icon, title]) => {
+    const a = d[name] || {};
+    return `<div class="addon-card">
+      <div class="addon-head"><span style="font-size:22px">${icon}</span>
+        <b style="flex:1">${title}</b>${addonBadge(a)}
+        ${canManage ? `<label class="switch" title="Enable / Disable">
+          <input type="checkbox" ${a.enabled ? 'checked' : ''} onchange="toggleAddon('${name}', this.checked)">
+          <span class="slider"></span></label>` : ''}
+      </div>
+      <p class="addon-note">${esc(a.note || '')}</p>
+      <div class="form-grid" style="margin-top:8px">${addonConfigHtml(name, a, canManage)}</div>
+    </div>`;
+  }).join('');
+}
+async function toggleAddon(name, enabled) {
+  try {
+    const d = await api('/api/addons/' + name, { method: 'PUT', body: { enabled } });
+    if (SETTINGS) { SETTINGS.addons = {}; ADDON_META.forEach(([n]) => SETTINGS.addons[n] = { enabled: !!(d[n] && d[n].enabled) }); }
+    toast((enabled ? '✅ Enabled: ' : '⛔ Disabled: ') + name +
+      (enabled && d[name] && d[name].status === 'setup-pending' ? ' (setup pending — config bharo)' : ''));
+    go(VIEW);
+  } catch (e) { toast(e.message); go(VIEW); }
+}
+async function saveAddonConfig(name) {
+  const val = (id) => { const el = $('#addon-' + name + '-' + id); return el ? el.value.trim() : undefined; };
+  const body = {};
+  if (name === 'whatsapp') body.apiUrl = val('apiUrl');
+  if (name === 'sms') { body.apiUrl = val('apiUrl'); body.fallbackEnabled = val('fallbackEnabled') === 'true'; }
+  if (name === 'razorpay') body.keyId = val('keyId');
+  if (name === 'upi') { body.upiId = val('upiId'); body.payeeName = val('payeeName'); }
+  if (name === 'customDomain') body.domain = val('domain');
+  if (name === 'ai') { body.model = val('model'); body.apiUrl = val('apiUrl'); }
+  try {
+    const d = await api('/api/addons/' + name, { method: 'PUT', body });
+    toast('Config saved ✓ — status: ' + (d[name] ? d[name].statusLabel : ''));
+    go(VIEW);
+  } catch (e) { toast(e.message); }
+}
+async function copyAddonWebhook() {
+  const input = $('#addon-whatsapp-webhook');
+  try { await navigator.clipboard.writeText(input.value); toast('Webhook URL copied ✓'); }
+  catch (e) { input.select(); document.execCommand('copy'); toast('Webhook URL copied ✓'); }
+}
 async function viewAddons() {
   const d = await api('/api/addons');
-  const row = (icon, name, connected, note) => `<div style="display:flex;gap:12px;padding:13px 0;border-bottom:1px solid var(--border)">
-    <div style="font-size:22px">${icon}</div><div style="flex:1"><b>${name}</b> ${badge(connected ? 'Connected' : 'Not connected')}
-    <p style="color:var(--muted);font-size:13px;margin-top:3px">${esc(note)}</p></div></div>`;
   $('#view').innerHTML = `<div class="panel"><h3>🔌 Add-ons & Integrations (honest status)</h3>
-    ${row('🤖', 'Real AI (Free Model)', d.ai.connected, d.ai.note + ' Model: ' + d.ai.model + ' • Provider: ' + d.ai.url + ' • Daily cap/user: ' + d.ai.dailyCapPerUser)}
-    <div style="padding:0 0 13px;border-bottom:1px solid var(--border)">
-      <button class="btn gold" onclick="testAiUi()">🤖 Test AI Connection</button>
-      <span id="ai-test-out" style="margin-left:10px;font-size:14px"></span></div>
-    ${row('💬', 'WhatsApp API', d.whatsapp.connected, d.whatsapp.note)}
-    ${row('📱', 'SMS Fallback', d.sms.connected, d.sms.note + ' Fallback toggle: ' + (d.sms.fallbackEnabled ? 'ON' : 'OFF') + ' (Settings)')}
-    ${row('💳', 'Razorpay Online Fees', d.razorpay.connected, d.razorpay.note + ` Key ID set: ${d.razorpay.keyIdSet}, secret env set: ${d.razorpay.secretSet}`)}
-    ${row('🏦', 'UPI Pay Links', d.upi.connected, d.upi.note + (d.upi.upiId ? ' UPI ID: ' + d.upi.upiId : ''))}
-    ${row('📹', 'CCTV / Face Attendance', d.cctvAttendance.connected, d.cctvAttendance.note + ' Flag: ' + (d.cctvAttendance.enabled ? 'ON' : 'OFF'))}
-    ${row('🚌', 'Driver Mobile GPS + Arrival Alert', d.busGps.connected, d.busGps.note + ' Drivers: ' + (d.busGps.drivers ?? '-') + ', sharing now: ' + (d.busGps.sharing ?? '-'))}
-    ${row('📝', 'Admissions Enquiry CRM', d.admissionsCrm.connected, d.admissionsCrm.note)}
-    ${row('🌐', 'Custom Domain / White-Label', !!d.customDomain.domain, d.customDomain.note + (d.customDomain.domain ? ' Domain: ' + d.customDomain.domain : ''))}
+    <p style="color:var(--muted);font-size:13px;margin-bottom:6px">${d.canManage
+      ? 'Super Admin: toggle se enable/disable karo, config bhar ke Save karo.'
+      : 'Add-ons sirf <b>Super Admin</b> enable/disable kar sakta hai. Yahan status aur config dikh raha hai.'}
+      Enabled lekin config adhoora = <b>Enabled — setup pending</b>.</p>
+    <div class="addon-grid">${addonCardsHtml(d)}</div>
     <p style="margin-top:14px"><b>Plan:</b> ${esc(d.plan)} • <b>Feature flags:</b>
       ${Object.entries(d.featureFlags || {}).map(([k, v]) => k + ' ' + (v ? 'ON' : 'OFF')).join(' • ')}</p>
     <p style="color:var(--muted);font-size:13px;margin-top:8px">Data exit: export CSVs from Import / Export, then Super Admin can delete the school record with typed confirmation.</p>
@@ -1691,6 +1927,7 @@ const VIEWS = { dashboard: viewDashboard, genie: viewGenie, admissions: viewAdmi
 
 // ---------- init ----------
 (async () => {
+  await loadBranding();
   try {
     const d = await api('/api/me');
     ME = d.user; SETTINGS = d.settings; renderShell();
